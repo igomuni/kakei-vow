@@ -196,7 +196,14 @@ export async function readSpreadsheetForImport(
   token: string, id: string,
 ): Promise<{ title: string; tabs: { name: string; values: string[][] }[] }> {
   const meta = await call<{ properties: { title: string }; sheets: { properties: { title: string } }[] }>(
-    token, `${SHEETS}/${id}?fields=properties.title,sheets.properties.title`);
+    token, `${SHEETS}/${id}?fields=properties.title,sheets.properties.title`).catch((e: unknown) => {
+    if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+      throw new ApiError(
+        "選んだシートを読む許可がアプリに付きませんでした。選択画面でシートを選び直すか、" +
+        "設定（プロジェクト番号）が OAuth クライアントと同じプロジェクトか確認してください。", e.status);
+    }
+    throw e;
+  });
   const names = meta.sheets.map((s) => s.properties.title);
   if (names.length === 0) return { title: meta.properties.title, tabs: [] };
   const qs = names.map((n) => `ranges=${encodeURIComponent(`'${n.replace(/'/g, "''")}'`)}`).join("&");
