@@ -24,6 +24,8 @@ python3 scripts/gen_dummy.py > dummy.csv   # ダミー取引
   解決順は各自 → 既定。`dict/default/` には一般的なルールだけを置く。
 - **列の真実のソース**: `app/lib/transactions.ts` の `TRANSACTIONS_COLUMNS`。
 - `app/_generated/` は生成物（追跡外）。`@/*` はリポジトリルート。
+- **見た目**: 色・余白は `app/globals.css` のトークン（CSS 変数）経由で使う。ライト/ダークは `:root` の切り替えだけ。
+  ログインせずに全画面を試せる**デモモード**（`app/lib/demo.ts` のダミー取引・保存しない）がある。
 
 ## Layer Design Rules
 
@@ -31,7 +33,7 @@ python3 scripts/gen_dummy.py > dummy.csv   # ダミー取引
 |-------|-----------|------|
 | Domain Logic | `app/lib/` | 純粋な解析・辞書合成・列定義。HTTP・React・Google API 呼び出し禁止 |
 | Client I/O | `app/_client/` | Google ログイン・Sheets/Drive API 呼び出し（ブラウザ） |
-| Pages / UI | `app/**/page.tsx` | 状態管理・レイアウト |
+| Pages / UI | `app/**/page.tsx`, `app/_components/` | 状態管理・レイアウト・画面部品（`useKakei` が状態と操作の窓口） |
 | Dict | `dict/default/` | 既定辞書（公開） |
 | Scripts | `scripts/` | 生成・ダミーデータ |
 

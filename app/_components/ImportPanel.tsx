@@ -9,6 +9,8 @@ import {
   detectKind, dictRowsFromCSV, parseCSV, txRowsFromCSV, withoutExisting, yearlyTotals, type ImportKind,
 } from "@/app/lib/importer";
 import type { TxRow } from "@/app/lib/transactions";
+import { yen } from "@/app/lib/summary";
+import { IconUpload } from "@/app/_components/Icons";
 
 const KIND_LABEL: Record<ImportKind, string> = {
   transactions: "取引",
@@ -38,20 +40,17 @@ type Plan = {
 type Props = {
   book: BookRef;
   getToken: () => Promise<string>;
-  onDone: () => void; // 辞書を取り込んだら読み直す
+  onDone: () => void; // 取り込んだら読み直す
+  notify: (kind: "ok" | "error", text: string) => void;
 };
 
-export default function ImportPanel({ book, getToken, onDone }: Props) {
+export default function ImportPanel({ book, getToken, onDone, notify }: Props) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
 
   async function prepare(files: File[]) {
     if (!files.length) return;
     setBusy(true);
-    setError("");
-    setMessage("");
     try {
       const token = await getToken();
       const tabs = await readTabs(token, book.id, ["transactions", "stores", "aliases", "category_rules"]);
@@ -78,7 +77,7 @@ export default function ImportPanel({ book, getToken, onDone }: Props) {
       }
       setPlans(out);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      notify("error", e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -86,7 +85,6 @@ export default function ImportPanel({ book, getToken, onDone }: Props) {
 
   async function commit() {
     setBusy(true);
-    setError("");
     try {
       const token = await getToken();
       let tx = 0;
@@ -95,11 +93,11 @@ export default function ImportPanel({ book, getToken, onDone }: Props) {
         if (p.kind === "transactions") tx += await appendTransactions(token, book.id, p.tx);
         else if (p.kind) dict += await appendValues(token, book.id, p.kind, p.dict);
       }
-      setMessage(`取引 ${tx} 件、辞書 ${dict} 件を取り込みました。`);
+      notify("ok", `取引 ${tx} 件、辞書 ${dict} 件を取り込みました`);
       setPlans([]);
-      if (dict > 0) onDone();
+      if (tx > 0 || dict > 0) onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      notify("error", e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -108,44 +106,50 @@ export default function ImportPanel({ book, getToken, onDone }: Props) {
   const ready = plans.some((p) => p.tx.length || p.dict.length);
 
   return (
-    <section className="import">
-      <h2>データを取り込む</h2>
-      <p className="note">
+    <div className="stack">
+      <p className="small muted">
         CSV（取引・店名辞書・表記ゆれ・費目ルール）を選ぶと、見出しから種類を判定します。
-        すでにシートにある行（同じ uid・店名・キーワード）は取り込みません。
+        すでにシートにある行（同じ uid・店名・キーワード）は取り込みません。ファイルはブラウザの中だけで読み、送るのはあなたのシートだけです。
       </p>
-      <input
-        type="file"
-        accept=".csv,text/csv"
-        multiple
-        disabled={busy}
-        onChange={(e) => {
-          // FileList は value を空にすると消えるので、先に配列へ写す
-          const files = Array.from(e.target.files ?? []);
-          e.target.value = "";
-          void prepare(files);
-        }}
-        aria-label="取り込む CSV"
-      />
+      <label className="dropzone">
+        <IconUpload size={26} />
+        <b>{busy ? "読み込み中…" : "CSV ファイルを選ぶ"}</b>
+        <span className="xs">複数まとめて選べます</span>
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          multiple
+          disabled={busy}
+          onChange={(e) => {
+            // FileList は value を空にすると消えるので、先に配列へ写す
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            void prepare(files);
+          }}
+          aria-label="取り込む CSV"
+        />
+      </label>
 
       {plans.map((p) => (
         <div key={p.file} className="plan">
-          <p>
-            <strong>{p.file}</strong>:{" "}
+          <div className="row between wrap">
+            <b className="small" style={{ wordBreak: "break-all" }}>{p.file}</b>
+            {p.kind ? <span className="badge badge-accent">{KIND_LABEL[p.kind]}</span> : <span className="badge badge-warn">判定できません</span>}
+          </div>
+          <p className="xs muted" style={{ marginTop: 4 }}>
             {p.kind
-              ? `${KIND_LABEL[p.kind]} ${p.read} 行 → 追加 ${p.kind === "transactions" ? p.tx.length : p.dict.length} 件` +
-                `（重複 ${p.duplicates}・読めない行 ${p.invalid}）`
-              : "種類を判定できません（見出し行を確認してください）"}
+              ? `${p.read} 行 → 追加 ${p.kind === "transactions" ? p.tx.length : p.dict.length} 件（重複 ${p.duplicates}・読めない行 ${p.invalid}）`
+              : "見出し行を確認してください"}
           </p>
           {p.kind === "transactions" && p.tx.length > 0 && (
-            <table>
+            <table className="num">
               <thead><tr><th>年</th><th>件数</th><th>合計</th></tr></thead>
               <tbody>
                 {yearlyTotals(p.tx).map((y) => (
                   <tr key={y.year}>
                     <td>{y.year}</td>
-                    <td className="num">{y.count.toLocaleString()}</td>
-                    <td className="num">{y.total.toLocaleString()}</td>
+                    <td>{y.count.toLocaleString()}</td>
+                    <td>{yen(y.total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -154,9 +158,7 @@ export default function ImportPanel({ book, getToken, onDone }: Props) {
         </div>
       ))}
 
-      {ready && <p><button onClick={commit} disabled={busy}>シートに取り込む</button></p>}
-      {message && <p className="ok">{message}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
+      {ready && <button className="btn btn-primary btn-block" onClick={commit} disabled={busy}>シートに取り込む</button>}
+    </div>
   );
 }

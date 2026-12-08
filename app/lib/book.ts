@@ -108,3 +108,17 @@ export function txRowFromParsed(p: ParsedRow, now: Date = new Date()): TxRow {
     updated_at: ts,
   };
 }
+
+// 日付が言われなかった行は、同じ入力の直前の行の日付を使う（先頭なら fallback＝今日など）。
+// 音声で「今日 A 100円 B 200円」と言ったとき、B にも今日を付けるため。
+export function fillMissingDates(rows: TxRow[], fallback: string): TxRow[] {
+  let last = fallback;
+  return rows.map((r) => {
+    if (r.date) {
+      last = r.date;
+      return r;
+    }
+    const [y, m] = last.split("-");
+    return { ...r, date: last, period: `${y}-${m}`, sheet_name: `${y}/${m}` };
+  });
+}
