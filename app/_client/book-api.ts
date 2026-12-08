@@ -189,3 +189,26 @@ export async function deleteTransaction(token: string, id: string, uid: string):
     }),
   });
 }
+
+// 取り込み元のスプレッドシート（Picker で選ばれたもの）の全タブを、表示どおりの文字列で読む。
+// 日付が日付型のセルでも「2026/01/05」のような文字で受け取れるよう FORMATTED_VALUE で読む。
+export async function readSpreadsheetForImport(
+  token: string, id: string,
+): Promise<{ title: string; tabs: { name: string; values: string[][] }[] }> {
+  const meta = await call<{ properties: { title: string }; sheets: { properties: { title: string } }[] }>(
+    token, `${SHEETS}/${id}?fields=properties.title,sheets.properties.title`);
+  const names = meta.sheets.map((s) => s.properties.title);
+  if (names.length === 0) return { title: meta.properties.title, tabs: [] };
+  const qs = names.map((n) => `ranges=${encodeURIComponent(`'${n.replace(/'/g, "''")}'`)}`).join("&");
+  const r = await call<{ valueRanges?: { values?: unknown[][] }[] }>(
+    token, `${SHEETS}/${id}/values:batchGet?${qs}&valueRenderOption=FORMATTED_VALUE`);
+  return {
+    title: meta.properties.title,
+    tabs: names.map((name, i) => ({
+      name,
+      values: (r.valueRanges?.[i]?.values ?? [])
+        .map((row) => row.map((c) => String(c ?? "")))
+        .filter((row) => row.some((c) => c.trim() !== "")),
+    })),
+  };
+}

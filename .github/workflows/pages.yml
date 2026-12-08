@@ -29,6 +29,8 @@ jobs:
         env:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
           NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          NEXT_PUBLIC_GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY }}
+          NEXT_PUBLIC_GOOGLE_APP_ID: ${{ vars.GOOGLE_APP_ID }}
       - run: touch out/.nojekyll
       - uses: actions/upload-pages-artifact@v5
         with:

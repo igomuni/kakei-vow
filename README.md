@@ -26,3 +26,13 @@ python3 scripts/gen_dummy.py > dummy.csv      # ダミーの取引 CSV
 | 各自のシート | 店名辞書・表記ゆれ・追加ルール | 本人のみ |
 
 解決順は「各自の辞書 → 既定辞書」。
+
+## 配信の設定（GitHub Actions の Variables）
+
+すべて公開値（秘密ではない）。ビルド時に画面へ埋め込まれる。
+
+| 変数 | 内容 | 無いとき |
+|------|------|----------|
+| `GOOGLE_CLIENT_ID` | OAuth クライアント ID（ウェブ） | ログインを出さない（デモのみ） |
+| `GOOGLE_API_KEY` | Google Picker 用の API キー。ウェブサイト制限で配信元と `https://docs.google.com/*` を許可し、API 制限で Google Picker API のみにする | スプレッドシートからの取り込みを出さない |
+| `GOOGLE_APP_ID` | Google Cloud のプロジェクト番号（数字） | 同上 |
