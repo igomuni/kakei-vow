@@ -10,6 +10,7 @@ import { txRowFromParsed, userDictFromTabs } from "@/app/lib/book";
 import { defaultDict } from "@/app/lib/default-dict";
 import { mergeDict, type Dict } from "@/app/lib/dict";
 import { parseText, type ParsedRow } from "@/app/lib/parse";
+import ImportPanel from "@/app/ImportPanel";
 
 const SAMPLE = "12月7日 青果ストア 1280円 カフェ 540円 12月8日 ドラッグストア 980円";
 
@@ -47,14 +48,26 @@ export default function Home() {
     }
   }
 
+  // シートの辞書タブを読み、既定辞書に重ねる。
+  async function loadDict(accessToken: string, b: BookRef) {
+    const tabs = await readTabs(accessToken, b.id, ["stores", "aliases", "category_rules", "ledgers", "meta"]);
+    setDict(mergeDict(defaultDict, userDictFromTabs(tabs)));
+  }
+
   const login = () =>
     run(async () => {
       const t = await freshToken();
       const { book: b, created } = await ensureBook(t.value, defaultDict);
       setBook(b);
-      const tabs = await readTabs(t.value, b.id, ["stores", "aliases", "category_rules", "ledgers", "meta"]);
-      setDict(mergeDict(defaultDict, userDictFromTabs(tabs)));
+      await loadDict(t.value, b);
       setMessage(created ? "家計簿シートを作成しました。" : "家計簿シートを読み込みました。");
+    });
+
+  const reloadDict = () =>
+    run(async () => {
+      if (!book) return;
+      const t = await freshToken();
+      await loadDict(t.value, book);
     });
 
   const logout = () =>
@@ -132,6 +145,10 @@ export default function Home() {
             <tr><td colSpan={2}>合計</td><td className="num">{total.toLocaleString()}</td><td /></tr>
           </tbody>
         </table>
+      )}
+
+      {book && (
+        <ImportPanel book={book} getToken={async () => (await freshToken()).value} onDone={reloadDict} />
       )}
     </main>
   );

@@ -119,14 +119,21 @@ export async function readTabs(
   return out;
 }
 
-// transactions タブの末尾に追記する。
-export async function appendTransactions(token: string, id: string, rows: TxRow[]): Promise<number> {
-  if (rows.length === 0) return 0;
+// 指定タブの末尾に行を追記する（列順はタブの見出しどおりに並べて渡す）。
+export async function appendValues(
+  token: string, id: string, tab: BookTab, values: (string | number)[][],
+): Promise<number> {
+  if (values.length === 0) return 0;
   const r = await call<{ updates?: { updatedRows?: number } }>(
     token,
-    `${SHEETS}/${id}/values/${encodeURIComponent("transactions!A1")}:append` +
+    `${SHEETS}/${id}/values/${encodeURIComponent(`${tab}!A1`)}:append` +
       `?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-    { method: "POST", body: JSON.stringify({ values: rows.map(valuesFromRow) }) },
+    { method: "POST", body: JSON.stringify({ values }) },
   );
-  return r.updates?.updatedRows ?? rows.length;
+  return r.updates?.updatedRows ?? values.length;
+}
+
+// transactions タブの末尾に追記する。
+export function appendTransactions(token: string, id: string, rows: TxRow[]): Promise<number> {
+  return appendValues(token, id, "transactions", rows.map(valuesFromRow));
 }
