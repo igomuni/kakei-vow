@@ -34,6 +34,11 @@ function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+function todayStr(): string {
+  const t = new Date();
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+}
+
 function parseDate(data: Dict, text: string): { date: string; rest: string } {
   const y0 = data.voice.default_year ?? new Date().getFullYear();
   const m0 = data.voice.default_month ?? new Date().getMonth() + 1;
@@ -43,7 +48,11 @@ function parseDate(data: Dict, text: string): { date: string; rest: string } {
     const g = m.slice(1).map(Number);
     let y: number, mo: number, d: number;
     if (g.length === 3) [y, mo, d] = g;
-    else if (g.length === 2) [y, mo, d] = [y0, g[0], g[1]];
+    else if (g.length === 2) {
+      [y, mo, d] = [y0, g[0], g[1]];
+      // 年を言わなかったときは、未来の日付にしない（1月に「12月28日」と言ったら去年の12月）。
+      if (data.voice.default_year == null && `${y}-${pad(mo)}-${pad(d)}` > todayStr()) y -= 1;
+    }
     else [y, mo, d] = [y0, m0, g[0]];
     if (mo < 1 || mo > 12 || d < 1 || d > 31) return { date: "", rest: text };
     const start = m.index ?? 0;

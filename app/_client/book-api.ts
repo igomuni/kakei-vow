@@ -199,6 +199,26 @@ export async function updateTransaction(token: string, id: string, row: TxRow): 
   );
 }
 
+// 複数件をまとめて上書きする（取引タブを1回読んで行番号を引き、1回で書く）。
+export async function updateTransactions(token: string, id: string, rows: TxRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  const tabs = await readTabs(token, id, ["transactions"]);
+  const values = tabs.transactions ?? [];
+  const header = values[0] ?? [];
+  if (TRANSACTIONS_COLUMNS.some((c, i) => header[i] !== c)) {
+    throw new Error("transactions タブの見出しが想定と違うため、書き込みを止めました");
+  }
+  const data = rows.map((row) => {
+    const n = rowNumberOf(values, row.uid);
+    if (n < 0) throw new Error("シートに見つからない取引がありました（別の端末で削除された可能性があります）");
+    return { range: `transactions!A${n}:${LAST_COL}${n}`, values: [valuesFromRow(row)] };
+  });
+  await call(token, `${SHEETS}/${id}/values:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ valueInputOption: "RAW", data }),
+  });
+}
+
 // 指定タブの n 行目（1 始まり）を行ごと消す。
 async function deleteRow(token: string, id: string, tab: BookTab, n: number): Promise<void> {
   const meta = await call<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
