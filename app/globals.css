@@ -376,7 +376,12 @@ button { cursor: pointer; }
 /* ---------- 月の選択（横スクロール） ---------- */
 .month-bar { display: flex; align-items: stretch; border-top: 1px solid var(--border-soft); }
 .month-fixed { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 6px 6px 8px; border-right: 1px solid var(--border-soft); }
-.year-select { font-variant-numeric: tabular-nums; }
+
+.month.year-btn .m { font-weight: 600; color: var(--text); }
+.month.year-btn:not(.pinned) { margin-left: 6px; border-left: 1px solid var(--border-soft); border-radius: 0 var(--radius) var(--radius) 0; }
+.month.in-range { background: var(--accent-soft); color: var(--accent-text); border-radius: 0; }
+.month.in-range[aria-pressed="true"] { border-radius: var(--radius); }
+.month-strip .month { justify-content: center; -webkit-touch-callout: none; user-select: none; }
 .month-strip {
   flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px 6px; scrollbar-width: thin;
   scroll-snap-type: x proximity;
@@ -466,3 +471,5 @@ body.resizing { cursor: col-resize; user-select: none; }
 .date-range { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; }
 .date-range .input { min-width: 0; padding: 4px 8px; font-size: 14px; min-height: 34px; }
 @media (max-width: 1023px) { .date-range .input { font-size: 16px; } }
+.expander { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 12px; border: 0; border-top: 1px solid var(--border-soft); background: none; font-size: 12px; color: var(--text-2); text-align: left; }
+.expander:hover { background: var(--hover); }

@@ -10,11 +10,13 @@ import BarChart from "@/app/_components/BarChart";
 import ScrollBarChart from "@/app/_components/ScrollBarChart";
 import CatLabel from "@/app/_components/CatLabel";
 import PieChart, { type Slice } from "@/app/_components/PieChart";
+import { usePersisted } from "@/app/_components/usePersisted";
+import { isSingleMonth, periodBounds, periodLabel, periodMonths } from "@/app/lib/period";
 
 type Props = {
   rows: TxRow[]; // 全取引（月の推移・前月比用）
   scope: TxRow[]; // 期間内（検索で絞ったあと・費目で絞る前）
-  month: string; // "YYYY-MM" または "all"
+  month: string; // "all" | "YYYY-MM" | "YYYY-MM~YYYY-MM"
   months: string[]; // 選べる月（古い順）
   cat: string | null;
   onCat: (c: string | null) => void;
@@ -25,7 +27,9 @@ type Props = {
 const man = (n: number) => (n === 0 ? "0" : n >= 10000 ? `${+(n / 10000).toFixed(1)}万` : n.toLocaleString("ja-JP"));
 
 export default function AnalysisPane({ rows, scope, month, months, cat, onCat, onMonth, slots }: Props) {
-  const all = month === "all";
+  const all = !isSingleMonth(month); // 1 か月でない（全期間・範囲）
+  const range = periodBounds(month);
+  const [showTable, setShowTable] = usePersisted("kakei:catTableOpen", true);
   const total = sum(scope);
   const cats = useMemo(() => categoryTotals(scope), [scope]);
   const slotOf = (c: string) => (c === UNCATEGORIZED ? 0 : slots[c] ?? 0);
@@ -55,7 +59,7 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
     <div className="analysis">
       <div className="stats2">
         <div className="stat">
-          <div className="stat-label">{all ? "全期間の合計" : `${formatMonth(month)}の合計`}</div>
+          <div className="stat-label">{`${periodLabel(month)}の合計`}</div>
           <div className="stat-value">{yen(total)}</div>
           <div className="stat-sub">{scope.length.toLocaleString()} 件</div>
         </div>
@@ -70,8 +74,8 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
         ) : (
           <div className="stat">
             <div className="stat-label">月平均</div>
-            <div className="stat-value">{yen(monthsWithRows ? Math.round(total / monthsWithRows) : 0)}</div>
-            <div className="stat-sub">{monthsWithRows} か月</div>
+            <div className="stat-value">{yen(Math.round(total / (range ? periodMonths(month) : monthsWithRows || 1)))}</div>
+            <div className="stat-sub">{range ? periodMonths(month) : monthsWithRows} か月</div>
           </div>
         )}
         {!all && (
@@ -82,6 +86,19 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
           </div>
         )}
       </div>
+
+      <section>
+        <div className="sec-head"><h2>月ごとの支出</h2><span className="xs faint">横にスクロール・押すとその月へ</span></div>
+        <ScrollBarChart
+          bars={trend.map((t) => ({ key: t.month, label: formatMonth(t.month), value: t.total }))}
+          active={range ? range.to : undefined}
+          range={range ?? undefined}
+          format={yen}
+          axis={man}
+          onSelect={onMonth}
+          ariaLabel={`月ごとの支出（全期間）: ${trend.map((t) => `${formatMonth(t.month)} ${yen(t.total)}`).join("、")}`}
+        />
+      </section>
 
       <section>
         <div className="sec-head"><h2>費目の内訳</h2><span className="xs faint">押すとその費目だけ表示</span></div>
@@ -95,6 +112,10 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
               ariaLabel={`費目の内訳: ${cats.map((c) => `${c.category} ${yen(c.total)}`).join("、")}`}
             />
           </div>
+          <button className="expander" aria-expanded={showTable} onClick={() => setShowTable(!showTable)}>
+            <span aria-hidden="true">{showTable ? "▾" : "▸"}</span>費目ごとの金額{showTable ? "" : `（${cats.length}）`}
+          </button>
+          {showTable && (
           <table className="table">
             <tbody>
               {cats.map((c) => {
@@ -109,20 +130,9 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
               })}
             </tbody>
           </table>
+          )}
           </>
         )}
-      </section>
-
-      <section>
-        <div className="sec-head"><h2>月ごとの支出</h2><span className="xs faint">全期間・横にスクロール・押すとその月へ</span></div>
-        <ScrollBarChart
-          bars={trend.map((t) => ({ key: t.month, label: formatMonth(t.month), value: t.total }))}
-          active={all ? undefined : month}
-          format={yen}
-          axis={man}
-          onSelect={onMonth}
-          ariaLabel={`月ごとの支出（全期間）: ${trend.map((t) => `${formatMonth(t.month)} ${yen(t.total)}`).join("、")}`}
-        />
       </section>
 
       {!all && (
