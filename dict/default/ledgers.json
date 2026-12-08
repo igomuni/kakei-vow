@@ -1,0 +1,8 @@
+{
+  "_comment": "新規利用者の初期値。各自のシートの ledgers タブにコピーされ、以後はシート側が正。",
+  "default_ledger": "main",
+  "ledgers": [
+    { "id": "main", "name": "自分の家計", "voice_book": "月次", "inherit_shared": true }
+  ],
+  "voice": { "record_delimiter": "円" }
+}

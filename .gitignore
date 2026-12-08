@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+app/_generated/
+next-env.d.ts
+*.tsbuildinfo
+.env*
+# 個人データは置かない（ダミーのみ）
+data/
+input/
+__pycache__/

@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; padding: 16px; max-width: 760px; margin-inline: auto; line-height: 1.6; }
+textarea { width: 100%; min-height: 120px; font-size: 16px; box-sizing: border-box; }
+button { font-size: 16px; padding: 8px 16px; }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+th, td { border-bottom: 1px solid #8884; padding: 4px 6px; text-align: left; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.review { color: #c60; }
+.note { font-size: 13px; opacity: 0.75; }
