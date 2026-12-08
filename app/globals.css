@@ -7,3 +7,6 @@ th, td { border-bottom: 1px solid #8884; padding: 4px 6px; text-align: left; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .review { color: #c60; }
 .note { font-size: 13px; opacity: 0.75; }
+.ok { color: #080; }
+.error { color: #c00; }
+.account { margin-bottom: 12px; }
