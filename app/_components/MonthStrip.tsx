@@ -14,6 +14,8 @@ type Props = {
 };
 
 const LONG_PRESS_MS = 450;
+// 左端にそろえたボタンと枠の間のすき間（px）。ボタンどうしの間隔（CSS の gap）と同じにして、前のボタンが少しも見えないようにする
+const EDGE = 4;
 
 export default function MonthStrip({ months, value, counts, onChange }: Props) {
   const box = useRef<HTMLDivElement>(null);
@@ -45,22 +47,32 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
     const el = box.current;
     if (!el) return;
     const box0 = el.getBoundingClientRect().left;
-    const xOf = (c: Element) => el.scrollLeft + c.getBoundingClientRect().left - box0;
+    const xOf = (c: Element) => el.scrollLeft + c.getBoundingClientRect().left - box0 - EDGE;
+    // 最後の年も左端まで寄せられるよう、末尾に余白を足す
+    const spacer = el.lastElementChild as HTMLElement | null;
+    const lastYear = [...el.querySelectorAll<HTMLElement>("[data-year]")].at(-1);
+    const lastChip = spacer?.previousElementSibling;
+    if (spacer && lastYear && lastChip) {
+      const span = lastChip.getBoundingClientRect().right - lastYear.getBoundingClientRect().left;
+      spacer.style.width = `${Math.max(0, el.clientWidth - span - EDGE * 3)}px`;
+    }
     const maxScroll = el.scrollWidth - el.clientWidth;
-    let left = maxScroll; // 「すべて」のときは最新の月を見せる
+    // 「すべて」のときは最新の月を右端に見せる
+    let left = lastChip ? el.scrollLeft + lastChip.getBoundingClientRect().right - box0 + EDGE - el.clientWidth : maxScroll;
     if (range) {
-      // 範囲の始まり（年なら年のボタン）を左端に。範囲が収まらなければ終わりの月が見えるように。1 か月なら中央に。
-      const startEl = el.querySelector<HTMLElement>(value === yearPeriod(range.from.slice(0, 4)) ? `[data-year="${range.from.slice(0, 4)}"]` : `[data-month="${range.from}"]`);
+      // 年なら年のボタンを左端に。範囲なら始まりを左端に（収まらなければ終わりの月が見えるように）。1 か月なら中央に。
+      const isYear = value === yearPeriod(range.from.slice(0, 4));
+      const startEl = el.querySelector<HTMLElement>(isYear ? `[data-year="${range.from.slice(0, 4)}"]` : `[data-month="${range.from}"]`);
       const endEl = el.querySelector<HTMLElement>(`[data-month="${range.to}"]`);
       if (startEl && endEl) {
         const start = xOf(startEl);
         const end = el.scrollLeft + endEl.getBoundingClientRect().right - box0 + 4;
         const fits = end - start <= el.clientWidth;
-        left = range.from === range.to ? start - (el.clientWidth - (end - start)) / 2 : fits ? start : end - el.clientWidth;
+        left = range.from === range.to ? start - (el.clientWidth - (end - start)) / 2 : fits || isYear ? start : end - el.clientWidth;
       }
     }
     // 左端で月が途中で切れないよう、ボタンの頭にそろえる（スクロールの端を越えない範囲で）
-    const starts = [...el.children].map(xOf).filter((x) => x <= maxScroll + 1);
+    const starts = [...el.children].filter((c) => c !== spacer).map(xOf).filter((x) => x <= maxScroll + 1);
     const snapped = starts.find((x) => x >= left - 1) ?? starts.at(-1) ?? 0;
     el.scrollTo({ left: Math.max(0, snapped) });
     requestAnimationFrame(syncYear);
@@ -88,7 +100,6 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
         key={`y${y}`} data-year={pinned ? undefined : y} className={`month year-btn${pinned ? " pinned" : ""}`} aria-pressed={on}
         onClick={() => onChange(yearPeriod(y))} title={`${y}年 1〜12月・${yearCount.get(y) ?? 0} 件`}
       >
-        <span className="y">1〜12月</span>
         <span className="m">{y}年</span>
       </button>
     );
@@ -128,6 +139,7 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
             </button>,
           ];
         })}
+        <div className="strip-spacer" aria-hidden="true" />
       </div>
     </div>
   );
