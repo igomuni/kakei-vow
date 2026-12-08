@@ -1,0 +1,126 @@
+"use client";
+
+// 一覧の右のペイン: 期間の合計・前月比・費目の内訳（押すとその費目で絞り込み）・月の推移（全期間）・日ごとの支出。
+import { useMemo } from "react";
+import {
+  categoryTotals, currentMonth, dailyTotals, formatMonth, monthOf, monthTotals, previousBasis, sum, UNCATEGORIZED, yen,
+} from "@/app/lib/summary";
+import type { TxRow } from "@/app/lib/transactions";
+import BarChart from "@/app/_components/BarChart";
+import ScrollBarChart from "@/app/_components/ScrollBarChart";
+import CatLabel from "@/app/_components/CatLabel";
+
+type Props = {
+  rows: TxRow[]; // 全取引（月の推移・前月比用）
+  scope: TxRow[]; // 期間内（検索で絞ったあと・費目で絞る前）
+  month: string; // "YYYY-MM" または "all"
+  months: string[]; // 選べる月（古い順）
+  cat: string | null;
+  onCat: (c: string | null) => void;
+  onMonth: (m: string) => void;
+  slots: Record<string, number>;
+};
+
+const man = (n: number) => (n === 0 ? "0" : n >= 10000 ? `${+(n / 10000).toFixed(1)}万` : n.toLocaleString("ja-JP"));
+
+export default function AnalysisPane({ rows, scope, month, months, cat, onCat, onMonth, slots }: Props) {
+  const all = month === "all";
+  const total = sum(scope);
+  const cats = useMemo(() => categoryTotals(scope), [scope]);
+  const catMax = Math.max(1, ...cats.map((c) => c.total));
+  const trend = useMemo(() => (months.length ? monthTotals(rows, months[months.length - 1], months.length) : []), [rows, months]);
+  const daily = useMemo(() => (all ? [] : dailyTotals(rows, month)), [rows, month, all]);
+
+  const now = new Date();
+  const days = all ? 0 : month === currentMonth(now) ? now.getDate() : daily.length;
+  const basis = all ? null : previousBasis(rows, month, now);
+  const diff = basis ? total - basis.total : 0;
+  const monthsWithRows = new Set(scope.map((r) => monthOf(r.date)).filter(Boolean)).size;
+
+  return (
+    <div className="analysis">
+      <div className="stats2">
+        <div className="stat">
+          <div className="stat-label">{all ? "全期間の合計" : `${formatMonth(month)}の合計`}</div>
+          <div className="stat-value">{yen(total)}</div>
+          <div className="stat-sub">{scope.length.toLocaleString()} 件</div>
+        </div>
+        {basis ? (
+          <div className="stat">
+            <div className="stat-label">{basis.sameDay ? "先月の同じ日まで" : "前月"}</div>
+            <div className="stat-value">{yen(basis.total)}</div>
+            <div className={`stat-sub ${diff > 0 ? "up" : diff < 0 ? "down" : ""}`}>
+              {basis.has ? `${diff > 0 ? "+" : diff < 0 ? "−" : "±"}${yen(Math.abs(diff))}${basis.total > 0 ? `（${diff > 0 ? "+" : ""}${Math.round((diff / basis.total) * 100)}%）` : ""}` : "データなし"}
+            </div>
+          </div>
+        ) : (
+          <div className="stat">
+            <div className="stat-label">月平均</div>
+            <div className="stat-value">{yen(monthsWithRows ? Math.round(total / monthsWithRows) : 0)}</div>
+            <div className="stat-sub">{monthsWithRows} か月</div>
+          </div>
+        )}
+        {!all && (
+          <div className="stat">
+            <div className="stat-label">1日あたり</div>
+            <div className="stat-value">{yen(days ? Math.round(total / days) : 0)}</div>
+            <div className="stat-sub">{days} 日で計算</div>
+          </div>
+        )}
+      </div>
+
+      <section>
+        <div className="sec-head"><h2>費目の内訳</h2><span className="xs faint">押すとその費目だけ表示</span></div>
+        {cats.length === 0 ? (
+          <p className="empty">取引がありません。</p>
+        ) : (
+          <table className="table">
+            <tbody>
+              {cats.map((c) => {
+                const slot = c.category === UNCATEGORIZED ? 0 : slots[c.category] ?? 0;
+                return (
+                  <tr key={c.category} className="click" aria-selected={cat === c.category} onClick={() => onCat(cat === c.category ? null : c.category)}>
+                    <td><CatLabel category={c.category} slot={slot} /></td>
+                    <td className="amt">{yen(c.total)}</td>
+                    <td className="r num faint" style={{ width: 1 }}>{total > 0 ? `${Math.round((c.total / total) * 100)}%` : ""}</td>
+                    <td className="bar-cell" aria-hidden="true">
+                      <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(0, (c.total / catMax) * 100)}%`, background: `var(--c${slot})` }} /></div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section>
+        <div className="sec-head"><h2>月ごとの支出</h2><span className="xs faint">全期間・横にスクロール・押すとその月へ</span></div>
+        <ScrollBarChart
+          bars={trend.map((t) => ({ key: t.month, label: formatMonth(t.month), value: t.total }))}
+          active={all ? undefined : month}
+          format={yen}
+          axis={man}
+          onSelect={onMonth}
+          ariaLabel={`月ごとの支出（全期間）: ${trend.map((t) => `${formatMonth(t.month)} ${yen(t.total)}`).join("、")}`}
+        />
+      </section>
+
+      {!all && (
+        <section>
+          <div className="sec-head"><h2>日ごとの支出</h2><span className="xs faint">{formatMonth(month)}</span></div>
+          <BarChart
+            bars={daily.map((v, i) => ({
+              key: String(i + 1), label: `${Number(month.slice(5))}/${i + 1}`, value: v,
+              tick: [1, 10, 20, daily.length].includes(i + 1) ? String(i + 1) : undefined,
+            }))}
+            height={120}
+            format={yen}
+            axis={man}
+            ariaLabel={`${formatMonth(month)}の日ごとの支出`}
+          />
+        </section>
+      )}
+    </div>
+  );
+}

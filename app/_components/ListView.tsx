@@ -1,7 +1,7 @@
 "use client";
 
-// 一覧: 表で表示。日付・店名・費目・金額で並べ替え、検索・費目で絞り込み、行を選んで編集。
-// PC は「絞り込み | 表 | 編集」の 3 ペイン、スマホは表だけで、行をタップするとシートで編集。
+// 一覧: 表で表示。日付・店名・費目・金額で並べ替え、検索・費目で絞り込み、行を押して編集（シート）。
+// PC は「絞り込み | 表 | 分析」の 3 ペイン、スマホは「表 / 分析」を切り替える。
 import { useMemo, useState } from "react";
 import {
   amountOf, categoryOf, categoryTotals, matches, monthOf, sum, weekdayOf, yen,
@@ -11,12 +11,14 @@ import type { Kakei } from "@/app/_components/useKakei";
 import { useMedia } from "@/app/_components/useMedia";
 import CatLabel from "@/app/_components/CatLabel";
 import TxEditor from "@/app/_components/TxEditor";
-import TxForm from "@/app/_components/TxForm";
+import AnalysisPane from "@/app/_components/AnalysisPane";
 import { IconPlus, IconRefresh, IconSearch } from "@/app/_components/Icons";
 
 type Props = {
   k: Kakei;
   month: string; // "YYYY-MM" または "all"
+  months: string[]; // 選べる月（古い順）
+  setMonth: (m: string) => void;
   slots: Record<string, number>;
   categories: string[];
   resolve: (store: string) => string;
@@ -35,20 +37,22 @@ function compare(a: TxRow, b: TxRow, key: SortKey): number {
   }
 }
 
-export default function ListView({ k, month, slots, categories, resolve }: Props) {
+export default function ListView({ k, month, months, setMonth, slots, categories, resolve }: Props) {
   const wide = useMedia("(min-width: 1024px)");
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const [selected, setSelected] = useState<string | "new" | null>(null);
+  const [pane, setPane] = useState<"list" | "analysis">("list");
 
   const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => monthOf(r.date) === month)), [k.rows, month]);
   const cats = useMemo(() => categoryTotals(inPeriod), [inPeriod]);
+  const searched = useMemo(() => inPeriod.filter((r) => matches(r, query)), [inPeriod, query]);
   const filtered = useMemo(() => {
-    const list = inPeriod.filter((r) => matches(r, query) && (!cat || categoryOf(r) === cat));
+    const list = searched.filter((r) => !cat || categoryOf(r) === cat);
     return [...list].sort((a, b) => compare(a, b, sortKey) * sortDir || (b.date < a.date ? -1 : 1));
-  }, [inPeriod, query, cat, sortKey, sortDir]);
+  }, [searched, cat, sortKey, sortDir]);
   const shown = filtered.slice(0, LIMIT);
   const total = sum(filtered);
   const ledger = k.dict.ledgers.find((l) => l.id === k.dict.default_ledger);
@@ -75,7 +79,7 @@ export default function ListView({ k, month, slots, categories, resolve }: Props
     busy: k.busy,
     onSave: async (row: TxRow, isNew: boolean) => {
       const ok = isNew ? await k.add([row]) : await k.update(row);
-      if (ok) setSelected(isNew || !wide ? null : row.uid);
+      if (ok) setSelected(null);
     },
     onDelete: async (uid: string) => {
       const ok = await k.remove(uid);
@@ -112,18 +116,30 @@ export default function ListView({ k, month, slots, categories, resolve }: Props
     </div>
   );
 
+  const analysis = (
+    <AnalysisPane rows={k.rows} scope={searched} month={month} months={months} cat={cat} onCat={setCat} onMonth={setMonth} slots={slots} />
+  );
+
   let lastDate = "";
   return (
     <section className="view">
       <div className="list-layout">
         {wide ? <aside className="pane pane-pad side" aria-label="絞り込み">{filters}</aside> : filters}
+        {!wide && (
+          <div className="seg" role="group" aria-label="表示" style={{ alignSelf: "flex-start" }}>
+            <button aria-pressed={pane === "list"} onClick={() => setPane("list")}>一覧</button>
+            <button aria-pressed={pane === "analysis"} onClick={() => setPane("analysis")}>分析</button>
+          </div>
+        )}
 
+        {(wide || pane === "list") && (
         <div className="pane list-pane">
           <div className="pane-head">
             <h2>
               <span className="num">{filtered.length.toLocaleString()}</span> 件
               <span className="faint" style={{ fontWeight: 400 }}>・</span>
               <span className="num">{yen(total)}</span>
+              {cat && <button className="badge badge-accent" style={{ marginLeft: 6, cursor: "pointer" }} onClick={() => setCat(null)} title="費目の絞り込みを外す">{cat} ✕</button>}
             </h2>
             <div className="row" style={{ gap: 6 }}>
               <button className="icon-btn" onClick={() => void k.reload()} disabled={k.busy || k.loading} aria-label="読み直す" title="読み直す">
@@ -195,21 +211,14 @@ export default function ListView({ k, month, slots, categories, resolve }: Props
           )}
         </div>
 
-        {wide && (
-          <aside className="pane side detail-pane" aria-label="編集">
-            {selected === "new" || selectedRow ? (
-              <>
-                <div className="pane-head"><h2>{selected === "new" ? "取引を追加" : "取引を編集"}</h2></div>
-                <TxForm key={selected ?? ""} row={selectedRow} {...formProps} autoFocus onCancel={() => setSelected(null)} />
-              </>
-            ) : (
-              <p className="empty">行を選ぶと、ここで編集できます。</p>
-            )}
-          </aside>
+        )}
+
+        {(wide || pane === "analysis") && (
+          <aside className="pane side analysis-pane" aria-label="分析">{analysis}</aside>
         )}
       </div>
 
-      {!wide && (selected === "new" || selectedRow) && (
+      {(selected === "new" || selectedRow) && (
         <TxEditor key={selected ?? ""} row={selectedRow} {...formProps} onClose={() => setSelected(null)} />
       )}
     </section>

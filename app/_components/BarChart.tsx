@@ -60,11 +60,11 @@ export default function BarChart({ bars, active, height = 160, format, axis, onS
           {bars.map((b, i) => {
             const cx = PAD_L + step * i + step / 2;
             const h = Math.max(b.value > 0 ? 1 : 0, y(0) - y(b.value));
-            const on = b.key === active;
+            const on = active === undefined || b.key === active;
             return (
               <g key={b.key}>
                 {h > 0 && <rect className={`bar${on ? " on" : ""}${hover === i ? " hover" : ""}`} x={cx - bw / 2} y={y(0) - h} width={bw} height={h} rx={2} />}
-                {b.tick && <text x={cx} y={height - 4} textAnchor="middle" className={on ? "on" : undefined}>{b.tick}</text>}
+                {b.tick && <text x={cx} y={height - 4} textAnchor="middle" className={active !== undefined && on ? "on" : undefined}>{b.tick}</text>}
                 <rect
                   x={cx - step / 2} y={0} width={step} height={height} fill="transparent"
                   role={onSelect ? "button" : undefined} tabIndex={onSelect ? 0 : undefined} aria-label={onSelect ? `${b.label}を開く` : undefined}

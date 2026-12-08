@@ -4,6 +4,7 @@ import {
   BOOK_APP_PROPERTY, BOOK_DEFAULT_NAME, BOOK_TAB_NAMES, initialTabValues, type BookTab,
 } from "@/app/lib/book";
 import type { Dict } from "@/app/lib/dict";
+import { dictRowNumber, dictRowValues, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
 import {
   TRANSACTIONS_COLUMNS, rowNumberOf, rowsFromValues, valuesFromRow, type TxRow,
 } from "@/app/lib/transactions";
@@ -171,13 +172,12 @@ export async function updateTransaction(token: string, id: string, row: TxRow): 
   );
 }
 
-// 1件を削除する（行ごと消す）。
-export async function deleteTransaction(token: string, id: string, uid: string): Promise<void> {
+// 指定タブの n 行目（1 始まり）を行ごと消す。
+async function deleteRow(token: string, id: string, tab: BookTab, n: number): Promise<void> {
   const meta = await call<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
     token, `${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
-  const sheet = meta.sheets.find((s) => s.properties.title === "transactions");
-  if (!sheet) throw new Error("transactions タブが見つかりません");
-  const n = await locate(token, id, uid);
+  const sheet = meta.sheets.find((s) => s.properties.title === tab);
+  if (!sheet) throw new Error(`${tab} タブが見つかりません`);
   await call(token, `${SHEETS}/${id}:batchUpdate`, {
     method: "POST",
     body: JSON.stringify({
@@ -188,6 +188,45 @@ export async function deleteTransaction(token: string, id: string, uid: string):
       }],
     }),
   });
+}
+
+// 1件を削除する（行ごと消す）。
+export async function deleteTransaction(token: string, id: string, uid: string): Promise<void> {
+  const n = await locate(token, id, uid);
+  await deleteRow(token, id, "transactions", n);
+}
+
+// ---- 辞書タブ（店名・表記ゆれ・費目ルール） ----
+
+// 辞書タブを読み、見出しとキーの行番号を引く（書き込む直前に毎回読む）。
+async function locateDict(token: string, id: string, tab: DictTab, key: string): Promise<{ header: string[]; n: number }> {
+  const values = (await readTabs(token, id, [tab]))[tab] ?? [];
+  const header = (values[0] ?? []).map((h) => String(h ?? "").trim());
+  return { header, n: dictRowNumber(tab, values, key) };
+}
+
+// 辞書に 1 行足す。同じキーがあれば上書きする。
+export async function upsertDictRow(token: string, id: string, tab: DictTab, row: DictRow, oldKey?: string): Promise<void> {
+  const { header, n } = await locateDict(token, id, tab, oldKey ?? row.key);
+  if (header.length === 0) throw new Error(`${tab} タブに見出しがありません`);
+  if (n < 0) {
+    if (oldKey !== undefined && oldKey !== row.key) throw new Error("この行はシートに見つかりませんでした（別の端末で変わった可能性があります）");
+    await appendValues(token, id, tab, [dictRowValues(tab, header, row)]);
+    return;
+  }
+  const last = String.fromCharCode(64 + Math.max(header.length, 2));
+  await call(
+    token,
+    `${SHEETS}/${id}/values/${encodeURIComponent(`${tab}!A${n}:${last}${n}`)}?valueInputOption=RAW`,
+    { method: "PUT", body: JSON.stringify({ values: [dictRowValues(tab, header, row)] }) },
+  );
+}
+
+// 辞書から 1 行消す。
+export async function deleteDictRow(token: string, id: string, tab: DictTab, key: string): Promise<void> {
+  const { n } = await locateDict(token, id, tab, key);
+  if (n < 0) throw new Error("この行はシートに見つかりませんでした（別の端末で消された可能性があります）");
+  await deleteRow(token, id, tab, n);
 }
 
 // 取り込み元のスプレッドシート（Picker で選ばれたもの）の全タブを、表示どおりの文字列で読む。
