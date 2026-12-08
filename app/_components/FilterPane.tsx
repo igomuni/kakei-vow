@@ -12,6 +12,7 @@ import { IconSearch } from "@/app/_components/Icons";
 type Props = {
   f: TxFilter;
   setF: (f: TxFilter) => void;
+  bounds: { start: string; end: string } | null; // 選んだ期間の初日と末日（全期間は null）
   categories: string[]; // 選べる費目（期間内に出てくるもの）
   catCounts: Map<string, number>;
   slots: Record<string, number>;
@@ -20,7 +21,7 @@ type Props = {
 
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 
-export default function FilterPane({ f, setF, categories, catCounts, slots, collapsible }: Props) {
+export default function FilterPane({ f, setF, bounds, categories, catCounts, slots, collapsible }: Props) {
   const [open, setOpen] = useState(false);
   const n = activeCount(f);
   const set = (patch: Partial<TxFilter>) => setF({ ...f, ...patch });
@@ -31,9 +32,15 @@ export default function FilterPane({ f, setF, categories, catCounts, slots, coll
       <div className="filter-sec">
         <h3>日付</h3>
         <div className="date-range">
-          <input className="input" type="date" value={f.from} max={f.to || undefined} onChange={(e) => set({ from: e.target.value })} aria-label="日付（から）" />
+          <input
+            className="input" type="date" value={f.from || bounds?.start || ""} min={bounds?.start} max={f.to || bounds?.end}
+            onChange={(e) => set({ from: e.target.value === bounds?.start ? "" : e.target.value })} aria-label="日付（から）"
+          />
           <span className="xs muted">から</span>
-          <input className="input" type="date" value={f.to} min={f.from || undefined} onChange={(e) => set({ to: e.target.value })} aria-label="日付（まで）" />
+          <input
+            className="input" type="date" value={f.to || bounds?.end || ""} min={f.from || bounds?.start} max={bounds?.end}
+            onChange={(e) => set({ to: e.target.value === bounds?.end ? "" : e.target.value })} aria-label="日付（まで）"
+          />
           <span className="xs muted">まで</span>
         </div>
       </div>

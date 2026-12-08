@@ -8,6 +8,7 @@ import type { Bar } from "@/app/_components/BarChart";
 type Props = {
   bars: Bar[];
   active?: string;
+  range?: { from: string; to: string }; // この範囲の棒を強調（key が "YYYY-MM" のとき）
   height?: number;
   step?: number; // 1本ぶんの幅（px）
   format: (n: number) => string;
@@ -27,7 +28,7 @@ function niceMax(v: number): number {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
 }
 
-export default function ScrollBarChart({ bars, active, height = 160, step = 30, format, axis, onSelect, ariaLabel }: Props) {
+export default function ScrollBarChart({ bars, active, range, height = 160, step = 30, format, axis, onSelect, ariaLabel }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const max = niceMax(Math.max(0, ...bars.map((b) => b.value)));
@@ -60,7 +61,7 @@ export default function ScrollBarChart({ bars, active, height = 160, step = 30, 
           {bars.map((b, i) => {
             const cx = step * i + step / 2;
             const h = Math.max(b.value > 0 ? 1 : 0, y(0) - y(b.value));
-            const on = i === activeIdx;
+            const on = range ? b.key >= range.from && b.key <= range.to : i === activeIdx;
             const [yy, mm] = b.key.split("-");
             return (
               <g key={b.key}>

@@ -4,9 +4,10 @@
 // PC は「フィルタ | 表 | 分析」の 3 ペイン（間のつまみで幅を変えられる）、スマホは「表 / 分析」を切り替える。
 import { useMemo, useState, type CSSProperties } from "react";
 import {
-  amountOf, categoryOf, categoryTotals, monthOf, sum, weekdayOf, yen,
+  amountOf, categoryOf, categoryTotals, sum, weekdayOf, yen,
 } from "@/app/lib/summary";
 import { activeCount, applyCats, applyFilterExceptCats, EMPTY_FILTER, type TxFilter } from "@/app/lib/filter";
+import { inPeriod as inP, periodBounds, periodDates, type Period } from "@/app/lib/period";
 import FilterPane from "@/app/_components/FilterPane";
 import Splitter from "@/app/_components/Splitter";
 import { usePersisted } from "@/app/_components/usePersisted";
@@ -20,7 +21,7 @@ import { IconPlus, IconRefresh } from "@/app/_components/Icons";
 
 type Props = {
   k: Kakei;
-  month: string; // "YYYY-MM" または "all"
+  month: Period; // "all" | "YYYY-MM" | "YYYY-MM~YYYY-MM"
   months: string[]; // 選べる月（古い順）
   setMonth: (m: string) => void;
   slots: Record<string, number>;
@@ -53,7 +54,16 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const [pane, setPane] = useState<"list" | "analysis">("list");
 
-  const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => monthOf(r.date) === month)), [k.rows, month]);
+  const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => inP(r.date, month))), [k.rows, month]);
+  const bounds = periodDates(month);
+  const pb = periodBounds(month);
+  const oneYear = !!pb && pb.from.slice(0, 4) === pb.to.slice(0, 4);
+  // 期間を変えたら日付の絞り込みは外す（日付の欄は期間の初日〜末日を示す）
+  const [prevMonth, setPrevMonth] = useState(month);
+  if (prevMonth !== month) {
+    setPrevMonth(month);
+    if (f.from || f.to) setF({ ...f, from: "", to: "" });
+  }
   const catOptions = useMemo(() => categoryTotals(inPeriod).map((c) => c.category), [inPeriod]);
   const searched = useMemo(() => applyFilterExceptCats(inPeriod, f), [inPeriod, f]);
   const catCounts = useMemo(() => new Map(categoryTotals(searched).map((c) => [c.category, c.count])), [searched]);
@@ -98,7 +108,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   };
 
   const filters = (
-    <FilterPane f={f} setF={setF} categories={catOptions} catCounts={catCounts} slots={slots} collapsible={!wide} />
+    <FilterPane f={f} setF={setF} bounds={bounds} categories={catOptions} catCounts={catCounts} slots={slots} collapsible={!wide} />
   );
 
   const analysis = (
@@ -169,7 +179,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                       <td className="day">
                         {showDay && r.date ? (
                           <>
-                            {month === "all" ? r.date.slice(0, 7).replace("-", "/") + "/" : `${Number(r.date.slice(5, 7))}/`}
+                            {!oneYear ? r.date.slice(0, 7).replace("-", "/") + "/" : `${Number(r.date.slice(5, 7))}/`}
                             {Number(r.date.slice(8, 10))}
                             <span className={`wd${wd === 0 ? " sun" : wd === 6 ? " sat" : ""}`}>{WD[wd]}</span>
                           </>

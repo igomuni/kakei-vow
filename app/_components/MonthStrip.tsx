@@ -1,28 +1,37 @@
 "use client";
 
-// ヘッダーの下の月の選択。左に「すべて」と年の選択を固定し、その右に横スクロールの月（左が古く右が新しい）。
-// 年の選択は、スクロールして左端に見えている月の年に切り替わる。年を選ぶとその年の 1 月（なければ最初の月）へスクロールする。
+// ヘッダーの下の期間の選択。左に「すべて」と、いま見えている年のボタンを固定（横スクロールで年が入れ替わる）。
+// 右は横スクロールの月（左が古く右が新しい）で、年の変わり目に年のボタンを挟む。
+// 年のボタン = その年の 1〜12 月。月を押す = その月。Shift＋クリック（スマホは長押し）= 範囲を広げる。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { extendPeriod, periodBounds, yearPeriod, type Period } from "@/app/lib/period";
 
 type Props = {
   months: string[]; // 古い順
-  value: string; // "YYYY-MM" または "all"
+  value: Period;
   counts: Map<string, number>;
-  onChange: (m: string) => void;
+  onChange: (p: Period) => void;
 };
+
+const LONG_PRESS_MS = 450;
 
 export default function MonthStrip({ months, value, counts, onChange }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const years = useMemo(() => [...new Set(months.map((m) => m.slice(0, 4)))], [months]);
-  const [year, setYear] = useState(() => (value === "all" ? months.at(-1) ?? "" : value).slice(0, 4));
+  const press = useRef<{ timer: ReturnType<typeof setTimeout> | null; fired: boolean }>({ timer: null, fired: false });
+  const range = periodBounds(value);
+  const [year, setYear] = useState(() => (range?.to ?? months.at(-1) ?? "").slice(0, 4));
+  const yearCount = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const m of months) c.set(m.slice(0, 4), (c.get(m.slice(0, 4)) ?? 0) + (counts.get(m) ?? 0));
+    return c;
+  }, [months, counts]);
 
-  // 左端に見えている月の年を、年の選択に映す
+  // 左端に見えている月の年を、固定の年ボタンに映す
   const syncYear = useCallback(() => {
     const el = box.current;
     if (!el) return;
     const left = el.getBoundingClientRect().left;
-    const chips = el.querySelectorAll<HTMLElement>("[data-month]");
-    for (const c of chips) {
+    for (const c of el.querySelectorAll<HTMLElement>("[data-month]")) {
       if (c.getBoundingClientRect().right > left + 12) {
         const y = c.dataset.month!.slice(0, 4);
         setYear((cur) => (cur === y ? cur : y));
@@ -31,19 +40,42 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
     }
   }, []);
 
-  // 選んだ月が見えるように横へ寄せる
+  // 選んだ期間の終わりが見えるように横へ寄せる
   useEffect(() => {
-    const el = box.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    el?.scrollIntoView({ block: "nearest", inline: "center" });
-    if (!el && box.current) box.current.scrollLeft = box.current.scrollWidth; // 「すべて」のときは最新の月を見せる
+    const el = box.current;
+    if (!el) return;
+    const target = range ? el.querySelector<HTMLElement>(`[data-month="${range.to}"]`) : null;
+    if (target) target.scrollIntoView({ block: "nearest", inline: "center" });
+    else el.scrollLeft = el.scrollWidth; // 「すべて」のときは最新の月を見せる
     requestAnimationFrame(syncYear);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, months.length, syncYear]);
 
-  const jumpYear = (y: string) => {
-    setYear(y);
-    const el = box.current;
-    const chip = el?.querySelector<HTMLElement>(`[data-month^="${y}-"]`);
-    if (el && chip) el.scrollTo({ left: chip.offsetLeft - el.offsetLeft - 4, behavior: "smooth" });
+  const pick = (m: string, extend: boolean) => onChange(extend ? extendPeriod(value, m) : m);
+  const startPress = (m: string) => {
+    press.current.fired = false;
+    press.current.timer = setTimeout(() => {
+      press.current.fired = true;
+      pick(m, true);
+      navigator.vibrate?.(10);
+    }, LONG_PRESS_MS);
+  };
+  const endPress = () => {
+    if (press.current.timer) clearTimeout(press.current.timer);
+    press.current.timer = null;
+  };
+
+  const yearBtn = (y: string, pinned = false) => {
+    const on = value === yearPeriod(y);
+    return (
+      <button
+        key={`y${y}`} className={`month year-btn${pinned ? " pinned" : ""}`} aria-pressed={on}
+        onClick={() => onChange(yearPeriod(y))} title={`${y}年 1〜12月・${yearCount.get(y) ?? 0} 件`}
+      >
+        <span className="y">1〜12月</span>
+        <span className="m">{y}年</span>
+      </button>
+    );
   };
 
   return (
@@ -53,20 +85,32 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
           <span className="y">全期間</span>
           <span className="m">すべて</span>
         </button>
-        <select className="select compact year-select" value={year} onChange={(e) => jumpYear(e.target.value)} aria-label="年へ移動">
-          {years.map((y) => <option key={y} value={y}>{y}年</option>)}
-        </select>
+        {year && yearBtn(year, true)}
       </div>
-      <div className="month-strip" ref={box} role="group" aria-label="月" onScroll={syncYear}>
+      <div className="month-strip" ref={box} role="group" aria-label="月（Shift＋クリックまたは長押しで範囲）" onScroll={syncYear}>
         {months.map((m, i) => {
           const [y, mo] = m.split("-");
           const n = counts.get(m) ?? 0;
-          return (
-            <button key={m} data-month={m} className={`month${n === 0 ? " none" : ""}`} aria-pressed={value === m} onClick={() => onChange(m)} title={`${y}年${Number(mo)}月・${n} 件`}>
-              <span className="y">{mo === "01" || i === 0 ? `${y}年` : " "}</span>
+          const inRange = !!range && m >= range.from && m <= range.to;
+          const edge = !!range && (m === range.from || m === range.to);
+          return [
+            (mo === "01" || i === 0) && yearBtn(y),
+            <button
+              key={m} data-month={m}
+              className={`month${n === 0 ? " none" : ""}${inRange ? " in-range" : ""}`}
+              aria-pressed={edge}
+              onClick={(e) => {
+                if (press.current.fired) return;
+                pick(m, e.shiftKey);
+              }}
+              onPointerDown={(e) => e.pointerType !== "mouse" && startPress(m)}
+              onPointerUp={endPress} onPointerLeave={endPress} onPointerCancel={endPress}
+              onContextMenu={(e) => e.preventDefault()}
+              title={`${y}年${Number(mo)}月・${n} 件（Shift＋クリック・長押しで範囲）`}
+            >
               <span className="m">{Number(mo)}月</span>
-            </button>
-          );
+            </button>,
+          ];
         })}
       </div>
     </div>

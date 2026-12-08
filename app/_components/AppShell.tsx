@@ -9,6 +9,7 @@ import { useKakei } from "@/app/_components/useKakei";
 import InputView from "@/app/_components/InputView";
 import ListView from "@/app/_components/ListView";
 import MonthStrip from "@/app/_components/MonthStrip";
+import { inPeriod } from "@/app/lib/period";
 import SettingsView from "@/app/_components/SettingsView";
 import Welcome from "@/app/_components/Welcome";
 
@@ -83,7 +84,7 @@ export default function AppShell() {
   // 今月にデータが無ければ、データのある最新の月を出す（利用者が月を動かすまで）
   useEffect(() => {
     if (monthPinned || !months.length) return;
-    if (!months.includes(month)) setMonth(months.includes(now) ? now : months[0]);
+    if (!months.some((m) => inPeriod(`${m}-01`, month))) setMonth(months.includes(now) ? now : months[0]);
   }, [months, month, monthPinned, now]);
   const pickMonth = (m: string) => {
     setMonth(m);
