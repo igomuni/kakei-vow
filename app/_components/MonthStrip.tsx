@@ -44,32 +44,25 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    if (!range) {
-      el.scrollLeft = el.scrollWidth; // 「すべて」のときは最新の月を見せる
-    } else {
-      // 範囲の始まり（年なら年のボタン）を左端に。範囲が収まらなければ終わりの月が見えるように。
-      const box0 = el.getBoundingClientRect().left;
+    const box0 = el.getBoundingClientRect().left;
+    const xOf = (c: Element) => el.scrollLeft + c.getBoundingClientRect().left - box0;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    let left = maxScroll; // 「すべて」のときは最新の月を見せる
+    if (range) {
+      // 範囲の始まり（年なら年のボタン）を左端に。範囲が収まらなければ終わりの月が見えるように。1 か月なら中央に。
       const startEl = el.querySelector<HTMLElement>(value === yearPeriod(range.from.slice(0, 4)) ? `[data-year="${range.from.slice(0, 4)}"]` : `[data-month="${range.from}"]`);
       const endEl = el.querySelector<HTMLElement>(`[data-month="${range.to}"]`);
       if (startEl && endEl) {
-        const start = el.scrollLeft + startEl.getBoundingClientRect().left - box0 - 4;
+        const start = xOf(startEl);
         const end = el.scrollLeft + endEl.getBoundingClientRect().right - box0 + 4;
         const fits = end - start <= el.clientWidth;
-        const single = range.from === range.to;
-        let left = single ? start - (el.clientWidth - (end - start)) / 2 : fits ? start : end - el.clientWidth;
-        if (!single && !fits) {
-          // 左端で月が途中で切れないよう、次のボタンの頭にそろえる
-          for (const c of el.children) {
-            const x = el.scrollLeft + c.getBoundingClientRect().left - box0 - 4;
-            if (x >= left - 1) {
-              left = x;
-              break;
-            }
-          }
-        }
-        el.scrollTo({ left });
+        left = range.from === range.to ? start - (el.clientWidth - (end - start)) / 2 : fits ? start : end - el.clientWidth;
       }
     }
+    // 左端で月が途中で切れないよう、ボタンの頭にそろえる（スクロールの端を越えない範囲で）
+    const starts = [...el.children].map(xOf).filter((x) => x <= maxScroll + 1);
+    const snapped = starts.find((x) => x >= left - 1) ?? starts.at(-1) ?? 0;
+    el.scrollTo({ left: Math.max(0, snapped) });
     requestAnimationFrame(syncYear);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, months.length, syncYear]);

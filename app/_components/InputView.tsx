@@ -134,7 +134,7 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
           </div>
           <table className="table">
             <thead>
-              <tr><th>日付</th><th>店名</th><th className="only-wide">費目</th><th className="r">金額</th></tr>
+              <tr><th>日付</th><th>店名</th><th className="only-wide">費目</th><th className="r">金額</th><th className="only-wide memo-col">メモ</th></tr>
             </thead>
             <tbody>
               {drafts.map((r, i) => {
@@ -147,10 +147,11 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
                     </td>
                     <td className="store">
                       <span className="store-name">{r.store || "（店名なし）"}</span>
-                      <span className="sub only-narrow">{categoryOf(r)}</span>
+                      <span className="sub only-narrow">{categoryOf(r)}{r.memo ? `・${r.memo}` : ""}</span>
                     </td>
                     <td className="cat only-wide"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></td>
                     <td className={`amt${amountOf(r) < 0 ? " neg" : ""}`}>{yen(amountOf(r))}</td>
+                    <td className="memo only-wide" title={r.memo || undefined}>{r.memo}</td>
                   </tr>
                 );
               })}
