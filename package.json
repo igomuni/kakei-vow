@@ -1,0 +1,23 @@
+{
+  "name": "kakei-vow",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "prebuild": "node scripts/gen-default-dict.mjs",
+    "predev": "node scripts/gen-default-dict.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "typecheck": "node scripts/gen-default-dict.mjs && tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "15.1.11",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "typescript": "^5.7.2"
+  }
+}

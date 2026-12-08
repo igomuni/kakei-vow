@@ -1,0 +1,5 @@
+# CodeRabbit の自動レビューを止める（必要なときは PR に「@coderabbitai review」と書けば手動で動く）。
+# 完全にやめる場合は、GitHub の Settings → Applications → CodeRabbit の対象リポジトリから外す。
+reviews:
+  auto_review:
+    enabled: false

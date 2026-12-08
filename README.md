@@ -1,1 +1,28 @@
-# kakei-vow
+# kakei-vow — 音声入力の家計簿（誰でも使える版）
+
+音声入力で書き起こしたテキストを解析して、家計簿として記録するウェブアプリ。
+
+- **配信**: GitHub Pages（静的サイト。サーバーなし）
+- **データ**: 各利用者の Google ドライブのスプレッドシート。運営側はデータを持たない
+- **使い始め**: 「Google でログイン」を押すだけ（初回にアプリがシートを自動作成）※実装中
+
+設計: [docs/tasks/multi-user-app/](docs/tasks/multi-user-app/)
+
+## 開発
+
+```bash
+npm install
+npm run dev                                   # http://localhost:3000
+npm run typecheck                             # 型チェック
+npm run build                                 # 静的エクスポート（out/）
+python3 scripts/gen_dummy.py > dummy.csv      # ダミーの取引 CSV
+```
+
+## 辞書
+
+| 置き場 | 内容 | 公開 |
+|--------|------|------|
+| `dict/default/` | 一般的なキーワード→費目の既定ルール | 公開（ビルドに同梱） |
+| 各自のシート | 店名辞書・表記ゆれ・追加ルール | 本人のみ |
+
+解決順は「各自の辞書 → 既定辞書」。
