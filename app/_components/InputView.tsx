@@ -1,11 +1,12 @@
 "use client";
 
-// 入力: 話した（書いた）テキスト → その場で解析 → 表で確認・手直し → 保存。
-// PC は「入力 | 辞書 | 最近入れた取引」の 3 ペイン（間のつまみで幅を変えられる）。スマホは「取引 / 各辞書」を切り替える。
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+// 入力: チャットのように、下の入力欄から送ると右に送った文のカード、左に解析結果（返答）のカードが出る。
+// 返答ごとに行を直して「登録」するか「取り消す」。送ったあと入力欄は空になり、続けて次を送れる。
+// PC は「チャット | 最近入れた取引・各辞書（タブ）」の 2 ペイン。スマホは上のタブで切り替える。
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { fillMissingDates, txRowFromParsed } from "@/app/lib/book";
 import { expandRelativeDays, parseText } from "@/app/lib/parse";
-import { amountOf, categoryOf, todayISO, weekdayOf, yen } from "@/app/lib/summary";
+import { amountOf, todayISO, weekdayOf, yen } from "@/app/lib/summary";
 import { effectiveCategory, type TxRow } from "@/app/lib/transactions";
 import type { Kakei } from "@/app/_components/useKakei";
 import { useSpeech } from "@/app/_components/useSpeech";
@@ -13,18 +14,20 @@ import CatLabel from "@/app/_components/CatLabel";
 import DictView from "@/app/_components/DictView";
 import { DICT_TABS, DICT_TAB_NAMES, type DictTab } from "@/app/lib/dict-tabs";
 import TxEditor from "@/app/_components/TxEditor";
-import { IconMic, IconX } from "@/app/_components/Icons";
+import { IconMic } from "@/app/_components/Icons";
 import { useMedia } from "@/app/_components/useMedia";
 import { usePersisted } from "@/app/_components/usePersisted";
 import Splitter from "@/app/_components/Splitter";
 import { useStickyBar } from "@/app/_components/useStickyBar";
-import { useChatHistory } from "@/app/_components/useChatHistory";
+import { useChat, type ChatTurn } from "@/app/_components/useChat";
 
 const EXAMPLE = "今日 さくらスーパー 2380円 カフェこもれび 640円";
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
-const INPUT_W = { def: 420, min: 320, max: 640 };
-const RECENT_W = { def: 340, min: 260, max: 560 };
-const RECENT = 40;
+const CHAT_W = { def: 520, min: 360, max: 900 };
+const RECENT = 50;
+
+type Tab = "chat" | "recent" | DictTab;
+type Editing = { kind: "draft"; turn: string; index: number } | { kind: "saved"; uid: string };
 
 type Props = {
   k: Kakei;
@@ -33,285 +36,308 @@ type Props = {
   resolve: (store: string) => string;
 };
 
+const fmtTime = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+const fmtDay = (date: string) => {
+  if (!date) return "—";
+  const wd = weekdayOf(date);
+  return (
+    <>
+      {Number(date.slice(5, 7))}/{Number(date.slice(8, 10))}
+      <span className={`wd${wd === 0 ? " sun" : wd === 6 ? " sat" : ""}`}>{WD[wd]}</span>
+    </>
+  );
+};
+
 export default function InputView({ k, slots, categories, resolve }: Props) {
-  const [text, setText] = useState("");
-  const [edits, setEdits] = useState<Record<number, TxRow>>({});
-  const [editing, setEditing] = useState<number | null>(null);
-  const [sub, setSub] = useState<"tx" | DictTab>("tx");
   const wide = useMedia("(min-width: 1024px)");
-  const [dictTab, setDictTab] = useState<DictTab>(DICT_TAB_NAMES[0]);
-  const [inputW, setInputW] = usePersisted("kakei:inputWidth", INPUT_W.def);
-  const [recentW, setRecentW] = usePersisted("kakei:recentWidth", RECENT_W.def);
-  const [recentSel, setRecentSel] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("chat");
+  const [sideTab, setSideTab] = useState<Exclude<Tab, "chat">>("recent");
+  const [chatW, setChatW] = usePersisted("kakei:chatWidth", CHAT_W.def);
+  const [text, setText] = useState("");
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
-  useStickyBar(barRef, !wide, sub);
+  const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useStickyBar(barRef, !wide, tab);
+  const chat = useChat(k.mode);
 
-  const changeText = (t: string) => {
-    setText(t);
-    setEdits({});
-  };
-
-  const appendSpoken = useCallback((t: string) => {
-    setText((prev) => (prev ? `${prev.trimEnd()} ${t.trim()}` : t.trim()));
-    setEdits({});
-  }, []);
+  const appendSpoken = useCallback((t: string) => setText((prev) => (prev ? `${prev.trimEnd()} ${t.trim()}` : t.trim())), []);
   const speech = useSpeech(appendSpoken);
 
-  // テキストが変わるたびに解析する（uid は解析ごとに振り直される）。
-  const parsed = useMemo(() => {
+  const parse = useCallback((t: string): TxRow[] => {
     const now = new Date();
-    const rows = parseText(k.dict, expandRelativeDays(text, now), k.dict.default_ledger).map((p) => txRowFromParsed(p, now));
+    const rows = parseText(k.dict, expandRelativeDays(t, now), k.dict.default_ledger).map((p) => txRowFromParsed(p, now));
     return fillMissingDates(rows, todayISO(now));
-  }, [text, k.dict]);
-  const drafts = parsed.map((r, i) => edits[i] ?? r);
-  const total = drafts.reduce((s, r) => s + amountOf(r), 0);
-  const reviewCount = drafts.filter((r) => !(r.store && r.date && effectiveCategory(r))).length;
+  }, [k.dict]);
 
-  const chat = useChatHistory(k.mode);
-  const logRef = useRef<HTMLDivElement>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
-
-  async function save() {
-    const saved = drafts;
-    const ok = await k.add(saved);
-    if (ok) {
-      chat.push(text.trim(), saved.map((r) => ({ date: r.date, store: r.store, category: effectiveCategory(r), amount: amountOf(r), memo: r.memo })));
-      changeText("");
+  const send = (t = text) => {
+    const body = t.trim();
+    if (!body) return;
+    if (speech.listening) speech.stop();
+    chat.send(body, parse(body));
+    setText("");
+    inputRef.current?.focus();
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // PC: Enter で送信（Shift+Enter で改行）。変換中の Enter は送らない。スマホは送信ボタン。
+    if (wide && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send();
     }
-  }
-
-  // 新しいやり取り・解析結果が出たら、いちばん下（最新）を見せる
-  useEffect(() => {
-    const el = logRef.current;
-    if (!el) return;
-    if (wide) el.scrollTop = el.scrollHeight;
-    else if (chat.turns.length) window.scrollTo({ top: document.body.scrollHeight });
-  }, [chat.turns.length, drafts.length > 0, wide]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const ledger = k.dict.ledgers.find((l) => l.id === k.dict.default_ledger);
-
-  const subtabs = (
-    <div className="subtabs" role="group" aria-label="入力するもの">
-      <button className="chip" aria-pressed={sub === "tx"} onClick={() => setSub("tx")}>取引</button>
-      {DICT_TAB_NAMES.map((t) => (
-        <button key={t} className="chip" aria-pressed={sub === t} onClick={() => setSub(t)}>
-          {DICT_TABS[t].label}<span className="num faint">{k.dictRows(t).length}</span>
-        </button>
-      ))}
-    </div>
-  );
-
-  if (!wide && sub !== "tx") {
-    return (
-      <section className="view">
-        <div className="sticky-bar plain" ref={barRef}>{subtabs}</div>
-        <DictView key={sub} k={k} tab={sub} categories={categories} />
-      </section>
-    );
-  }
-
-  const fmtTime = (iso: string) => {
-    const d = new Date(iso);
-    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   };
 
-  const draftPane = drafts.length > 0 && (
-        <div className="pane bubble-draft">
-          <div className="pane-head">
-            <h2>解析結果 <span className="num">{drafts.length}</span> 件</h2>
-            {reviewCount > 0 ? <span className="badge badge-warn">要確認 {reviewCount} 件（行を押して直す）</span> : <span className="xs faint">行を押すと直せます</span>}
-          </div>
-          <table className="table">
-            <thead>
-              <tr><th>日付</th><th>店名</th><th className="only-wide">費目</th><th className="r">金額</th><th className="only-wide memo-col">メモ</th></tr>
-            </thead>
-            <tbody>
-              {drafts.map((r, i) => {
-                const review = !(r.store && r.date && effectiveCategory(r));
-                const wd = weekdayOf(r.date);
-                return (
-                  <tr key={i} className={`click${review ? " review" : ""}`} onClick={() => setEditing(i)}>
-                    <td className="day">
-                      {r.date ? <>{Number(r.date.slice(5, 7))}/{Number(r.date.slice(8, 10))}<span className={`wd${wd === 0 ? " sun" : wd === 6 ? " sat" : ""}`}>{WD[wd]}</span></> : "—"}
-                    </td>
-                    <td className="store">
-                      <span className="store-name">{r.store || "（店名なし）"}</span>
-                      <span className="sub only-narrow">{categoryOf(r)}{r.memo ? `・${r.memo}` : ""}</span>
-                    </td>
-                    <td className="cat only-wide"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></td>
-                    <td className={`amt${amountOf(r) < 0 ? " neg" : ""}`}>{yen(amountOf(r))}</td>
-                    <td className="memo only-wide" title={r.memo || undefined}>{r.memo}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div className="save-row">
-            <div className="grow">
-              <span className="xs muted">合計 </span>
-              <b className="num" style={{ fontSize: 16 }}>{yen(total)}</b>
-            </div>
-            <button type="button" className="btn btn-primary btn-lg" onClick={save} disabled={k.busy || (k.mode === "google" && !k.signedIn)}>
-              {k.mode === "demo" ? `${drafts.length} 件を追加` : `${drafts.length} 件をシートに保存`}
-            </button>
-          </div>
-        </div>
-      );
+  async function register(turn: ChatTurn) {
+    if (!turn.rows.length) return;
+    const ok = await k.add(turn.rows);
+    if (ok) chat.patch(turn.id, { status: "saved" });
+  }
+  const rewrite = (turn: ChatTurn) => {
+    setText(turn.text);
+    chat.remove(turn.id);
+    inputRef.current?.focus();
+  };
 
-  const log = (
-    <div className="chat-log" ref={logRef} aria-label="入力の履歴">
-      {chat.turns.length === 0 ? (
-        <p className="chat-empty">話した（書いた）内容と、保存した取引がここに会話のように残ります。履歴はこの端末にだけ保存されます。</p>
-      ) : (
-        <div className="chat-tools">
-          {confirmClear ? (
+  // スマホでタブを切り替えたら、チャットは最新（下）、ほかは先頭から見せる
+  useEffect(() => {
+    if (wide) return;
+    window.scrollTo({ top: tab === "chat" ? document.body.scrollHeight : 0 });
+  }, [tab, wide]);
+
+  // 新しいカードが出たら、いちばん下（最新）を見せる
+  const lastId = chat.turns.at(-1)?.id;
+  useEffect(() => {
+    if (wide) {
+      const el = logRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    } else if (tab === "chat" && lastId) {
+      window.scrollTo({ top: document.body.scrollHeight });
+    }
+  }, [lastId, wide, tab]);
+
+  const ledger = k.dict.ledgers.find((l) => l.id === k.dict.default_ledger);
+  const pending = chat.turns.filter((t) => t.status === "pending").length;
+  const canSave = !(k.mode === "google" && !k.signedIn);
+
+  const turnCard = (t: ChatTurn) => {
+    const sum = t.rows.reduce((s, r) => s + amountOf(r), 0);
+    const review = t.rows.filter((r) => !(r.store && r.date && effectiveCategory(r))).length;
+    return (
+      <div key={t.id} className={`turn ${t.status}`}>
+        <div className="bubble me">
+          <p>{t.text}</p>
+          <time className="xs faint">{fmtTime(t.at)}</time>
+        </div>
+        <div className="bubble app">
+          {t.status === "discarded" ? (
+            <p className="xs faint">取り消しました（{t.rows.length} 件）</p>
+          ) : t.rows.length === 0 ? (
             <>
-              <span className="xs muted">履歴を消しますか（取引は消えません）</span>
-              <button className="btn btn-sm btn-danger" onClick={() => { chat.clear(); setConfirmClear(false); }}>消す</button>
-              <button className="btn btn-sm" onClick={() => setConfirmClear(false)}>やめる</button>
+              <p className="xs muted">金額が見つかりませんでした。「店名 金額円」の形で入れてください。</p>
+              <div className="bubble-actions">
+                <button className="btn btn-sm" onClick={() => rewrite(t)}>文を直す</button>
+                <button className="btn btn-sm" onClick={() => chat.remove(t.id)}>消す</button>
+              </div>
             </>
           ) : (
-            <button className="btn btn-sm" onClick={() => setConfirmClear(true)}>履歴を消す</button>
+            <>
+              <div className="bubble-head">
+                <span className="xs muted">
+                  {t.status === "saved" ? "登録しました" : "この内容で登録しますか"}・{t.rows.length} 件・<b className="num">{yen(sum)}</b>
+                </span>
+                {t.status === "pending" && review > 0 && <span className="badge badge-warn">要確認 {review}</span>}
+                {t.status === "saved" && <span className="badge badge-accent">登録済み</span>}
+              </div>
+              <ul className="chat-rows">
+                {t.rows.map((r, i) => {
+                  const bad = !(r.store && r.date && effectiveCategory(r));
+                  return (
+                    <li key={r.uid || i}>
+                      <button
+                        className={`chat-row${bad && t.status === "pending" ? " review" : ""}`}
+                        onClick={() => setEditing(t.status === "saved" ? { kind: "saved", uid: r.uid } : { kind: "draft", turn: t.id, index: i })}
+                        title="押すと直せます"
+                      >
+                        <span className="num faint day">{fmtDay(r.date)}</span>
+                        <span className="grow name">{r.store || "（店名なし）"}{r.memo && <span className="faint">・{r.memo}</span>}</span>
+                        <CatLabel category={effectiveCategory(r)} slot={slots[effectiveCategory(r)] ?? 0} />
+                        <span className={`num amt${amountOf(r) < 0 ? " neg" : ""}`}>{yen(amountOf(r))}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {t.status === "pending" && (
+                <div className="bubble-actions">
+                  <button className="btn btn-primary btn-sm" onClick={() => void register(t)} disabled={k.busy || !canSave}>
+                    {t.rows.length} 件を登録
+                  </button>
+                  <button className="btn btn-sm" onClick={() => rewrite(t)}>文を直す</button>
+                  <button className="btn btn-sm" onClick={() => chat.patch(t.id, { status: "discarded" })}>取り消す</button>
+                </div>
+              )}
+            </>
           )}
         </div>
-      )}
-      {chat.turns.map((t) => {
-        const sum = t.rows.reduce((s, r) => s + r.amount, 0);
-        return (
-          <div key={t.id} className="turn">
-            <div className="bubble me">
-              <p>{t.text || "（手で追加）"}</p>
-              <time className="xs faint">{fmtTime(t.at)}</time>
-            </div>
-            <div className="bubble app">
-              <p className="xs muted">{t.rows.length} 件を保存しました・合計 <b className="num">{yen(sum)}</b></p>
-              <ul className="chat-rows">
-                {t.rows.map((r, i) => (
-                  <li key={i}>
-                    <span className="num faint">{r.date ? `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))}` : "—"}</span>
-                    <span className="grow">{r.store || "（店名なし）"}{r.memo && <span className="faint">・{r.memo}</span>}</span>
-                    <CatLabel category={r.category} slot={slots[r.category] ?? 0} />
-                    <span className={`num${r.amount < 0 ? " neg" : ""}`}>{yen(r.amount)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        );
-      })}
-      {draftPane}
-    </div>
-  );
+      </div>
+    );
+  };
 
-  const entry = (
+  const chatView = (
     <div className="chat">
-      {log}
-      <div className="pane composer chat-composer">
+      <div className="chat-log" ref={logRef} aria-label="入力のやり取り">
+        {chat.turns.length === 0 ? (
+          <div className="chat-empty">
+            <p>下の欄に「店名 金額円」を話すか書いて送ってください。「円」で区切ると何件でもまとめて送れます。</p>
+            <p>送ると解析結果がカードで返ってくるので、直してから「登録」します。やり取りはこの端末にだけ残ります。</p>
+            <button className="btn btn-sm" onClick={() => send(EXAMPLE)}>例を送る</button>
+          </div>
+        ) : (
+          <div className="chat-tools">
+            {confirmClear ? (
+              <>
+                <span className="xs muted">登録済み・取り消したやり取りを消しますか（取引は消えません）</span>
+                <button className="btn btn-sm btn-danger" onClick={() => { chat.clear(); setConfirmClear(false); }}>消す</button>
+                <button className="btn btn-sm" onClick={() => setConfirmClear(false)}>やめる</button>
+              </>
+            ) : (
+              <button className="btn btn-sm" onClick={() => setConfirmClear(true)}>履歴を消す</button>
+            )}
+          </div>
+        )}
+        {chat.turns.map(turnCard)}
+      </div>
+      <div className="pane chat-composer">
         <textarea
+          ref={inputRef}
           value={speech.listening && speech.interim ? `${text} ${speech.interim}` : text}
-          onChange={(e) => changeText(e.target.value)}
-          placeholder={`例: ${EXAMPLE}`}
-          aria-label="音声入力のテキスト"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          placeholder={speech.listening ? "聞き取り中…" : wide ? `例: ${EXAMPLE}` : "店名 金額円（話すか書く）"}
+          aria-label="入力する文"
           readOnly={speech.listening}
+          rows={2}
         />
         <div className="composer-bar">
           {speech.supported && (
             <button
-              type="button" className={`icon-btn mic${speech.listening ? " on" : ""}`} style={{ width: 36, height: 36 }}
+              type="button" className={`icon-btn mic${speech.listening ? " on" : ""}`}
               onClick={speech.listening ? speech.stop : speech.start}
-              aria-label={speech.listening ? "音声入力を止める" : "音声入力を始める"}
-              aria-pressed={speech.listening}
+              aria-label={speech.listening ? "音声入力を止める" : "音声入力を始める"} aria-pressed={speech.listening}
             >
               <IconMic size={18} />
             </button>
           )}
-          <p className="xs faint grow">
-            {speech.error
-              ? speech.error
-              : speech.listening
-                ? "聞き取り中…（もう一度押すと止まります）"
-                : "「円」で区切ると複数件まとめて入れられます。日付を言わなければ直前の行の日付か今日になります。"}
-          </p>
-          {text ? (
-            <button type="button" className="icon-btn plain" onClick={() => changeText("")} aria-label="テキストを消す"><IconX size={16} /></button>
-          ) : (
-            <button type="button" className="btn btn-sm" onClick={() => changeText(EXAMPLE)}>例を入れる</button>
-          )}
+          <p className="xs faint grow">{speech.error || (wide ? "Enter で送信・Shift+Enter で改行" : "")}</p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => send()} disabled={!text.trim()}>送信</button>
         </div>
       </div>
-
     </div>
   );
 
-  const recent = k.rows.slice(-RECENT).reverse();
-  const recentRow = recentSel ? k.rows.find((r) => r.uid === recentSel) ?? null : null;
+  const recentRows = useMemo(
+    () => [...k.rows].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")).slice(0, RECENT),
+    [k.rows],
+  );
+  const recentView = (
+    <div className="pane">
+      <div className="pane-head"><h2>最近入れた取引</h2><span className="xs faint">新しい順・押すと直せます</span></div>
+      {recentRows.length === 0 ? (
+        <p className="empty">まだありません。</p>
+      ) : (
+        <table className="table">
+          <tbody>
+            {recentRows.map((r) => (
+              <tr key={r.uid} className="click" onClick={() => setEditing({ kind: "saved", uid: r.uid })}>
+                <td className="day">{fmtDay(r.date)}</td>
+                <td className="store">
+                  <span className="store-name">{r.store || "（店名なし）"}</span>
+                  <span className="sub">{effectiveCategory(r)}{r.memo ? `・${r.memo}` : ""}</span>
+                </td>
+                <td className={`amt${amountOf(r) < 0 ? " neg" : ""}`}>{yen(amountOf(r))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+
+  const tabs = (which: "side" | "all") => {
+    const list: { id: Tab; label: string; n?: number }[] = [
+      ...(which === "all" ? [{ id: "chat" as Tab, label: "チャット", n: pending || undefined }] : []),
+      { id: "recent", label: "最近の取引" },
+      ...DICT_TAB_NAMES.map((t) => ({ id: t as Tab, label: DICT_TABS[t].label, n: k.dictRows(t).length })),
+    ];
+    const cur = which === "all" ? tab : sideTab;
+    const set = (t: Tab) => (which === "all" ? setTab(t) : setSideTab(t as Exclude<Tab, "chat">));
+    return (
+      <div className="subtabs" role="tablist" aria-label="入力の画面">
+        {list.map((t) => (
+          <button key={t.id} role="tab" className="chip" aria-pressed={cur === t.id} onClick={() => set(t.id)}>
+            {t.label}{t.n !== undefined && <span className="num faint">{t.n}</span>}
+          </button>
+        ))}
+      </div>
+    );
+  };
+  const sideContent = (t: Exclude<Tab, "chat">) => (t === "recent" ? recentView : <DictView key={t} k={k} tab={t} categories={categories} />);
+
+  // 編集中の行
+  const draftTurn = editing?.kind === "draft" ? chat.turns.find((t) => t.id === editing.turn) : undefined;
+  const editRow = editing?.kind === "draft" ? draftTurn?.rows[editing.index] ?? null : editing ? k.rows.find((r) => r.uid === editing.uid) ?? null : null;
 
   return (
     <section className="view">
       {wide ? (
-        <div className="list-layout" style={{ "--fw": `${inputW}px`, "--aw": `${recentW}px` } as CSSProperties}>
-          <div className="side chat-side" aria-label="入力">{entry}</div>
-          <Splitter label="入力の幅" width={inputW} limits={INPUT_W} dir={1} onChange={setInputW} />
-          <div className="stack">
-            <div className="subtabs" role="group" aria-label="辞書">
-              {DICT_TAB_NAMES.map((t) => (
-                <button key={t} className="chip" aria-pressed={dictTab === t} onClick={() => setDictTab(t)}>
-                  {DICT_TABS[t].label}<span className="num faint">{k.dictRows(t).length}</span>
-                </button>
-              ))}
-            </div>
-            <DictView key={dictTab} k={k} tab={dictTab} categories={categories} />
+        <div className="input-layout" style={{ "--cw": `${chatW}px` } as CSSProperties}>
+          <div className="pane chat-pane" aria-label="チャット">{chatView}</div>
+          <Splitter label="チャットの幅" width={chatW} limits={CHAT_W} dir={1} onChange={setChatW} />
+          <div className="stack side-tabs">
+            {tabs("side")}
+            {sideContent(sideTab)}
           </div>
-          <Splitter label="最近入れた取引の幅" width={recentW} limits={RECENT_W} dir={-1} onChange={setRecentW} />
-          <aside className="pane side" aria-label="最近入れた取引">
-            <div className="pane-head"><h2>最近入れた取引</h2><span className="xs faint">新しい順・押すと直せます</span></div>
-            {recent.length === 0 ? (
-              <p className="empty">まだありません。</p>
-            ) : (
-              <table className="table">
-                <tbody>
-                  {recent.map((r) => (
-                    <tr key={r.uid} className="click" onClick={() => setRecentSel(r.uid)}>
-                      <td className="day">{r.date ? `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))}` : "—"}</td>
-                      <td className="store">
-                        <span className="store-name">{r.store || "（店名なし）"}</span>
-                        <span className="sub"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></span>
-                      </td>
-                      <td className={`amt${amountOf(r) < 0 ? " neg" : ""}`}>{yen(amountOf(r))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </aside>
         </div>
       ) : (
         <>
-          <div className="sticky-bar plain" ref={barRef}>{subtabs}</div>
-          {entry}
+          <div className="sticky-bar plain" ref={barRef}>{tabs("all")}</div>
+          {tab === "chat" ? chatView : sideContent(tab)}
         </>
       )}
 
-      {recentRow && (
+      {editing && editRow && (
         <TxEditor
-          key={recentRow.uid} row={recentRow} ledger={k.dict.default_ledger} book={ledger?.voice_book ?? "月次"}
-          categories={categories} resolve={resolve} busy={k.busy} onClose={() => setRecentSel(null)}
-          onSave={async (row) => { if (await k.update(row)) setRecentSel(null); }}
-          onDelete={async (uid) => { if (await k.remove(uid)) setRecentSel(null); }}
-        />
-      )}
-
-      {editing !== null && drafts[editing] && (
-        <TxEditor
-          row={drafts[editing]}
+          key={editRow.uid}
+          row={editRow}
           ledger={k.dict.default_ledger}
           book={ledger?.voice_book ?? "月次"}
           categories={categories}
           resolve={resolve}
+          busy={k.busy}
           onClose={() => setEditing(null)}
-          onSave={(row) => {
-            setEdits((prev) => ({ ...prev, [editing]: row }));
-            setEditing(null);
+          onSave={async (row) => {
+            if (editing.kind === "draft" && draftTurn) {
+              chat.patch(draftTurn.id, { rows: draftTurn.rows.map((r, i) => (i === editing.index ? row : r)) });
+              setEditing(null);
+            } else if (await k.update(row)) {
+              // チャットの登録済みカードにも反映する
+              const turn = chat.turns.find((t) => t.rows.some((r) => r.uid === row.uid));
+              if (turn) chat.patch(turn.id, { rows: turn.rows.map((r) => (r.uid === row.uid ? row : r)) });
+              setEditing(null);
+            }
+          }}
+          onDelete={async (uid) => {
+            if (editing.kind === "draft" && draftTurn) {
+              chat.patch(draftTurn.id, { rows: draftTurn.rows.filter((_, i) => i !== editing.index) });
+              setEditing(null);
+            } else if (await k.remove(uid)) {
+              const turn = chat.turns.find((t) => t.rows.some((r) => r.uid === uid));
+              if (turn) chat.patch(turn.id, { rows: turn.rows.filter((r) => r.uid !== uid) });
+              setEditing(null);
+            }
           }}
         />
       )}

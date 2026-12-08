@@ -2,7 +2,7 @@
 
 // 一覧: 表で表示。日付・店名・費目・金額で並べ替え、フィルタで絞り込み、行を押して編集（シート）。
 // PC は「フィルタ | 表 | 分析」の 3 ペイン（間のつまみで幅を変えられる）、スマホは「表 / 分析」を切り替える。
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useStickyBar } from "@/app/_components/useStickyBar";
 import {
   amountOf, categoryOf, categoryTotals, sum, weekdayOf, yen,
@@ -53,7 +53,18 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const [selected, setSelected] = useState<string | "new" | null>(null);
-  const [pane, setPane] = useState<"list" | "analysis">("list");
+  const [pane, setPaneRaw] = useState<"list" | "analysis">("list");
+  // スマホで「一覧／分析」を切り替えても、それぞれのスクロール位置を覚えておいて戻す
+  const scrollPos = useRef<Record<string, number>>({});
+  const setPane = (next: "list" | "analysis") => {
+    if (next === pane) return;
+    scrollPos.current[pane] = window.scrollY;
+    setPaneRaw(next);
+  };
+  useLayoutEffect(() => {
+    const y = scrollPos.current[pane];
+    if (y !== undefined) window.scrollTo({ top: y });
+  }, [pane]);
   const barRef = useRef<HTMLDivElement>(null);
   useStickyBar(barRef, !wide);
 
