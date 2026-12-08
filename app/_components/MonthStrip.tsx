@@ -19,6 +19,8 @@ const EDGE = 4;
 
 export default function MonthStrip({ months, value, counts, onChange }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  // 並びの中で押して選んだときは、スクロール位置を動かさない（その場で選択が変わるだけ）
+  const pickedHere = useRef(false);
   const press = useRef<{ timer: ReturnType<typeof setTimeout> | null; fired: boolean }>({ timer: null, fired: false });
   const range = periodBounds(value);
   const [year, setYear] = useState(() => (range?.to ?? months.at(-1) ?? "").slice(0, 4));
@@ -46,6 +48,11 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    if (pickedHere.current) {
+      pickedHere.current = false;
+      requestAnimationFrame(syncYear);
+      return;
+    }
     const box0 = el.getBoundingClientRect().left;
     const xOf = (c: Element) => el.scrollLeft + c.getBoundingClientRect().left - box0 - EDGE;
     // 最後の年も左端まで寄せられるよう、末尾に余白を足す
@@ -106,7 +113,7 @@ export default function MonthStrip({ months, value, counts, onChange }: Props) {
   };
 
   return (
-    <div className="month-bar">
+    <div className="month-bar" onClickCapture={() => (pickedHere.current = true)} onPointerDownCapture={() => (pickedHere.current = true)}>
       <div className="month-fixed">
         <button className="month" aria-pressed={value === "all"} onClick={() => onChange("all")}>
           <span className="y">全期間</span>
