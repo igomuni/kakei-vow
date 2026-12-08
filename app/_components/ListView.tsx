@@ -2,7 +2,8 @@
 
 // 一覧: 表で表示。日付・店名・費目・金額で並べ替え、フィルタで絞り込み、行を押して編集（シート）。
 // PC は「フィルタ | 表 | 分析」の 3 ペイン（間のつまみで幅を変えられる）、スマホは「表 / 分析」を切り替える。
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useStickyBar } from "@/app/_components/useStickyBar";
 import {
   amountOf, categoryOf, categoryTotals, sum, weekdayOf, yen,
 } from "@/app/lib/summary";
@@ -53,6 +54,8 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const [pane, setPane] = useState<"list" | "analysis">("list");
+  const barRef = useRef<HTMLDivElement>(null);
+  useStickyBar(barRef, !wide);
 
   const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => inP(r.date, month))), [k.rows, month]);
   const bounds = periodDates(month);
@@ -107,8 +110,14 @@ export default function ListView({ k, month, months, setMonth, slots, categories
     },
   };
 
+  const seg = (
+    <div className="seg" role="group" aria-label="表示">
+      <button aria-pressed={pane === "list"} onClick={() => setPane("list")}>一覧</button>
+      <button aria-pressed={pane === "analysis"} onClick={() => setPane("analysis")}>分析</button>
+    </div>
+  );
   const filters = (
-    <FilterPane f={f} setF={setF} bounds={bounds} categories={catOptions} catCounts={catCounts} slots={slots} collapsible={!wide} />
+    <FilterPane lead={wide ? undefined : seg} f={f} setF={setF} bounds={bounds} categories={catOptions} catCounts={catCounts} slots={slots} collapsible={!wide} />
   );
 
   const analysis = (
@@ -119,14 +128,8 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   return (
     <section className="view">
       <div className="list-layout" style={{ "--fw": `${filterW}px`, "--aw": `${analysisW}px` } as CSSProperties}>
-        {wide ? <aside className="pane side" aria-label="フィルタ">{filters}</aside> : <div className="pane">{filters}</div>}
+        {wide ? <aside className="pane side" aria-label="フィルタ">{filters}</aside> : <div className="pane sticky-bar" ref={barRef}>{filters}</div>}
         {wide && <Splitter label="フィルタの幅" width={filterW} limits={FILTER_W} dir={1} onChange={setFilterW} />}
-        {!wide && (
-          <div className="seg" role="group" aria-label="表示" style={{ alignSelf: "flex-start" }}>
-            <button aria-pressed={pane === "list"} onClick={() => setPane("list")}>一覧</button>
-            <button aria-pressed={pane === "analysis"} onClick={() => setPane("analysis")}>分析</button>
-          </div>
-        )}
 
         {(wide || pane === "list") && (
         <div className="pane list-pane">

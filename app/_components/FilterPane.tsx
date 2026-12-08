@@ -2,7 +2,7 @@
 
 // 一覧の左のペイン: 日付（範囲）・曜日・店名・費目（複数選択）・金額（範囲）で絞り込む。
 // スマホでは折りたためる（見出しに指定中の条件の数を出す）。
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { activeCount, EMPTY_FILTER, type TxFilter } from "@/app/lib/filter";
 import { UNCATEGORIZED } from "@/app/lib/summary";
 import MultiSelectCombo from "@/app/_components/MultiSelectCombo";
@@ -17,11 +17,12 @@ type Props = {
   catCounts: Map<string, number>;
   slots: Record<string, number>;
   collapsible: boolean;
+  lead?: ReactNode; // 畳めるとき、見出しの左に置くもの（一覧／分析の切り替えなど）
 };
 
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 
-export default function FilterPane({ f, setF, bounds, categories, catCounts, slots, collapsible }: Props) {
+export default function FilterPane({ f, setF, bounds, categories, catCounts, slots, collapsible, lead }: Props) {
   const [open, setOpen] = useState(false);
   const n = activeCount(f);
   const set = (patch: Partial<TxFilter>) => setF({ ...f, ...patch });
@@ -84,6 +85,7 @@ export default function FilterPane({ f, setF, bounds, categories, catCounts, slo
     <div className="filter-pane">
       {collapsible ? (
         <div className="filter-head">
+          {lead}
           <button className="filter-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
             <span>フィルタ{n > 0 && <span className="badge badge-accent" style={{ marginLeft: 6 }}>{n}</span>}</span>
             <span aria-hidden="true" className="faint">{open ? "▴" : "▾"}</span>
@@ -96,7 +98,7 @@ export default function FilterPane({ f, setF, bounds, categories, catCounts, slo
           <button className="btn btn-sm" onClick={() => setF(EMPTY_FILTER)} disabled={n === 0}>解除</button>
         </div>
       )}
-      {(!collapsible || open) && body}
+      {(!collapsible || open) && (collapsible ? <div className="filter-body">{body}</div> : body)}
     </div>
   );
 }
