@@ -1,22 +1,19 @@
 "use client";
 
-// 入力: 話した（書いた）テキスト → その場で解析 → 確認・手直し → 保存。
+// 入力: 話した（書いた）テキスト → その場で解析 → 表で確認・手直し → 保存。
 import { useCallback, useMemo, useState } from "react";
 import { fillMissingDates, txRowFromParsed } from "@/app/lib/book";
 import { expandRelativeDays, parseText } from "@/app/lib/parse";
-import { amountOf, categoryOf, formatDay, todayISO, yen } from "@/app/lib/summary";
+import { amountOf, categoryOf, todayISO, weekdayOf, yen } from "@/app/lib/summary";
 import { effectiveCategory, type TxRow } from "@/app/lib/transactions";
 import type { Kakei } from "@/app/_components/useKakei";
 import { useSpeech } from "@/app/_components/useSpeech";
-import TxItem from "@/app/_components/TxItem";
+import CatLabel from "@/app/_components/CatLabel";
 import TxEditor from "@/app/_components/TxEditor";
-import { IconMic, IconSparkle, IconX } from "@/app/_components/Icons";
+import { IconMic, IconX } from "@/app/_components/Icons";
 
-const EXAMPLES = [
-  "今日 さくらスーパー 2380円 カフェこもれび 640円",
-  "12月7日 みどり青果 1280円 ドラッグストア 980円",
-  "昨日 らーめん一番星 1100円",
-];
+const EXAMPLE = "今日 さくらスーパー 2380円 カフェこもれび 640円";
+const WD = ["日", "月", "火", "水", "木", "金", "土"];
 
 type Props = {
   k: Kakei;
@@ -60,93 +57,80 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
 
   return (
     <section className="view">
-      <header className="view-head">
-        <div>
-          <h1 className="view-title">入力</h1>
-          <p className="view-sub">話すだけで、日付・店名・金額・費目に分けます</p>
-        </div>
-      </header>
-
-      <div className="card composer">
+      <div className="pane composer">
         <textarea
           value={speech.listening && speech.interim ? `${text} ${speech.interim}` : text}
           onChange={(e) => changeText(e.target.value)}
-          placeholder={"例: 今日 さくらスーパー 2380円 カフェ 640円\n（「円」で区切ると複数件まとめて入れられます。日付を言わなければ直前の日付か今日になります）"}
+          placeholder={`例: ${EXAMPLE}`}
           aria-label="音声入力のテキスト"
           readOnly={speech.listening}
         />
         <div className="composer-bar">
           {speech.supported && (
             <button
-              type="button" className={`mic${speech.listening ? " on" : ""}`}
+              type="button" className={`icon-btn mic${speech.listening ? " on" : ""}`} style={{ width: 36, height: 36 }}
               onClick={speech.listening ? speech.stop : speech.start}
               aria-label={speech.listening ? "音声入力を止める" : "音声入力を始める"}
               aria-pressed={speech.listening}
             >
-              <IconMic size={22} />
+              <IconMic size={18} />
             </button>
           )}
-          <p className="hint grow">
+          <p className="xs faint grow">
             {speech.error
               ? speech.error
               : speech.listening
-                ? "聞き取り中… もう一度押すと止まります"
-                : speech.supported
-                  ? "マイクを押して話すか、キーボードの音声入力で"
-                  : "キーボードのマイクで話して入力できます"}
+                ? "聞き取り中…（もう一度押すと止まります）"
+                : "「円」で区切ると複数件まとめて入れられます。日付を言わなければ直前の行の日付か今日になります。"}
           </p>
-          {text && (
-            <button type="button" className="icon-btn plain" onClick={() => changeText("")} aria-label="テキストを消す">
-              <IconX size={18} />
-            </button>
+          {text ? (
+            <button type="button" className="icon-btn plain" onClick={() => changeText("")} aria-label="テキストを消す"><IconX size={16} /></button>
+          ) : (
+            <button type="button" className="btn btn-sm" onClick={() => changeText(EXAMPLE)}>例を入れる</button>
           )}
         </div>
       </div>
 
-      {!text && (
-        <div className="stack">
-          <p className="section-label">試しに入れてみる</p>
-          <div className="examples">
-            {EXAMPLES.map((ex) => (
-              <button key={ex} type="button" className="chip" onClick={() => changeText(ex)}>
-                <IconSparkle size={14} />{ex}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {drafts.length > 0 && (
-        <>
-          <div className="row between" style={{ padding: "0 4px" }}>
-            <p className="section-label" style={{ padding: 0 }}>解析結果・{drafts.length} 件</p>
-            {reviewCount > 0 && <span className="badge badge-warn">要確認 {reviewCount} 件・タップで直せます</span>}
+        <div className="pane">
+          <div className="pane-head">
+            <h2>解析結果 <span className="num">{drafts.length}</span> 件</h2>
+            {reviewCount > 0 ? <span className="badge badge-warn">要確認 {reviewCount} 件（行を押して直す）</span> : <span className="xs faint">行を押すと直せます</span>}
           </div>
-          <div className="card tx-card">
-            {drafts.map((r, i) => (
-              <TxItem
-                key={i}
-                store={r.store}
-                category={effectiveCategory(r)}
-                amount={amountOf(r)}
-                slot={slots[categoryOf(r)] ?? 0}
-                sub={formatDay(r.date)}
-                review={!(r.store && r.date && effectiveCategory(r))}
-                onClick={() => setEditing(i)}
-              />
-            ))}
-          </div>
-
-          <div className="save-bar">
+          <table className="table">
+            <thead>
+              <tr><th>日付</th><th>店名</th><th className="only-wide">費目</th><th className="r">金額</th></tr>
+            </thead>
+            <tbody>
+              {drafts.map((r, i) => {
+                const review = !(r.store && r.date && effectiveCategory(r));
+                const wd = weekdayOf(r.date);
+                return (
+                  <tr key={i} className={`click${review ? " review" : ""}`} onClick={() => setEditing(i)}>
+                    <td className="day">
+                      {r.date ? <>{Number(r.date.slice(5, 7))}/{Number(r.date.slice(8, 10))}<span className={`wd${wd === 0 ? " sun" : wd === 6 ? " sat" : ""}`}>{WD[wd]}</span></> : "—"}
+                    </td>
+                    <td className="store">
+                      <span className="store-name">{r.store || "（店名なし）"}</span>
+                      <span className="sub only-narrow">{categoryOf(r)}</span>
+                    </td>
+                    <td className="cat only-wide"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></td>
+                    <td className={`amt${amountOf(r) < 0 ? " neg" : ""}`}>{yen(amountOf(r))}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="save-row">
             <div className="grow">
-              <div className="xs faint">{drafts.length} 件の合計</div>
-              <div className="total num">{yen(total)}</div>
+              <span className="xs muted">合計 </span>
+              <b className="num" style={{ fontSize: 16 }}>{yen(total)}</b>
             </div>
             <button type="button" className="btn btn-primary btn-lg" onClick={save} disabled={k.busy || (k.mode === "google" && !k.signedIn)}>
-              {k.mode === "demo" ? "追加する" : "シートに保存"}
+              {k.mode === "demo" ? `${drafts.length} 件を追加` : `${drafts.length} 件をシートに保存`}
             </button>
           </div>
-        </>
+        </div>
       )}
 
       {editing !== null && drafts[editing] && (
@@ -155,14 +139,12 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
           ledger={k.dict.default_ledger}
           book={ledger?.voice_book ?? "月次"}
           categories={categories}
-          slots={slots}
           resolve={resolve}
           onClose={() => setEditing(null)}
           onSave={(row) => {
             setEdits((prev) => ({ ...prev, [editing]: row }));
             setEditing(null);
           }}
-          onDelete={undefined}
         />
       )}
     </section>

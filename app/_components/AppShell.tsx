@@ -1,28 +1,28 @@
 "use client";
 
-// アプリの骨組み: ナビ（スマホは下のタブ・PC は左）と画面の切り替え、トースト。
-import { useCallback, useEffect, useMemo, useState } from "react";
+// アプリの骨組み: 上の見出し（月の選択）とタブ、画面の切り替え、トースト。
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { categoryOptions } from "@/app/lib/categories";
 import { categorize } from "@/app/lib/parse";
-import { categoryOf, categorySlots, currentMonth, monthsWithData, UNCATEGORIZED } from "@/app/lib/summary";
+import { categoryOf, categorySlots, currentMonth, formatMonth, monthsWithData, shiftMonth, UNCATEGORIZED } from "@/app/lib/summary";
 import { useKakei } from "@/app/_components/useKakei";
 import InputView from "@/app/_components/InputView";
 import ListView from "@/app/_components/ListView";
 import SummaryView from "@/app/_components/SummaryView";
 import SettingsView from "@/app/_components/SettingsView";
 import Welcome from "@/app/_components/Welcome";
-import { IconAlert, IconChart, IconCheck, IconGear, IconList, IconMic } from "@/app/_components/Icons";
+import { IconChevronLeft, IconChevronRight } from "@/app/_components/Icons";
 
 const VIEWS = [
-  { id: "input", label: "入力", Icon: IconMic },
-  { id: "list", label: "一覧", Icon: IconList },
-  { id: "summary", label: "分析", Icon: IconChart },
-  { id: "settings", label: "設定", Icon: IconGear },
+  { id: "input", label: "入力" },
+  { id: "list", label: "一覧" },
+  { id: "summary", label: "分析" },
+  { id: "settings", label: "設定" },
 ] as const;
 type View = (typeof VIEWS)[number]["id"];
 
 const viewFromHash = (): View => {
-  const h = typeof window === "undefined" ? "" : window.location.hash.slice(1);
+  const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#\/?/, "");
   return (VIEWS.find((v) => v.id === h)?.id ?? "input") as View;
 };
 
@@ -31,6 +31,16 @@ export default function AppShell() {
   const [view, setView] = useState<View>("input");
   const [month, setMonth] = useState(currentMonth());
   const [monthPinned, setMonthPinned] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+
+  // 表の見出しを上の見出しのすぐ下に貼り付けるため、見出しの高さを CSS 変数にする
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty("--header-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [k.mode]);
 
   useEffect(() => {
     setView(viewFromHash());
@@ -40,7 +50,7 @@ export default function AppShell() {
   }, []);
 
   const go = (v: View) => {
-    if (v !== view) history.replaceState(null, "", `#${v}`);
+    if (v !== view) history.replaceState(null, "", `#/${v}`);
     setView(v);
     window.scrollTo({ top: 0 });
   };
@@ -54,7 +64,14 @@ export default function AppShell() {
 
   const months = useMemo(() => monthsWithData(k.rows), [k.rows]);
   const now = currentMonth();
-  const monthRange: [string, string] = [months[months.length - 1] ?? now, months[0] && months[0] > now ? months[0] : now];
+  const maxMonth = months[0] && months[0] > now ? months[0] : now;
+  const minMonth = months[months.length - 1] ?? now;
+  // 選べる月（新しい順・データの無い月も間を埋める）
+  const monthOptions = useMemo(() => {
+    const out: string[] = [];
+    for (let m = maxMonth; m >= minMonth && out.length < 600; m = shiftMonth(m, -1)) out.push(m);
+    return out;
+  }, [maxMonth, minMonth]);
 
   // 今月にデータが無ければ、データのある最新の月を出す（利用者が月を動かすまで）
   useEffect(() => {
@@ -65,6 +82,8 @@ export default function AppShell() {
     setMonth(m);
     setMonthPinned(true);
   };
+  // 分析は「すべて」を持たない
+  const effMonth = view === "summary" && month === "all" ? (months[0] ?? now) : month;
 
   const slots = useMemo(() => categorySlots(k.rows), [k.rows]);
   const categories = useMemo(
@@ -79,73 +98,49 @@ export default function AppShell() {
   const { dict } = k;
   const resolve = useCallback((store: string) => categorize(dict, store, dict.default_ledger), [dict]);
 
+  const toast = k.toast && <div className={`toast ${k.toast.kind}`} role={k.toast.kind === "error" ? "alert" : "status"} key={k.toast.id}>{k.toast.text}</div>;
+
   if (k.mode === "welcome") {
-    return (
-      <>
-        <Welcome k={k} />
-        {k.toast && <Toast kind={k.toast.kind} text={k.toast.text} key={k.toast.id} />}
-      </>
-    );
+    return <>{<Welcome k={k} />}{toast}</>;
   }
 
+  const showMonth = view === "list" || view === "summary";
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark"><IconMic size={18} /></div>
-          <div>kakei-vow<small>音声家計簿</small></div>
+    <>
+      <header className="header" ref={headerRef}>
+        <div className="header-top">
+          <h1>家計簿</h1>
+          {k.mode === "demo" && <span className="badge" title="ダミーデータ・保存されません">デモ</span>}
+          <span className="grow" />
+          {showMonth && (
+            <div className="row" style={{ gap: 4 }}>
+              <button className="icon-btn" onClick={() => pickMonth(shiftMonth(effMonth === "all" ? maxMonth : effMonth, -1))} disabled={effMonth === "all" || effMonth <= minMonth} aria-label="前の月">
+                <IconChevronLeft size={16} />
+              </button>
+              <select className="select compact" value={effMonth} onChange={(e) => pickMonth(e.target.value)} aria-label="月">
+                {view === "list" && <option value="all">すべての期間</option>}
+                {monthOptions.map((m) => <option key={m} value={m}>{formatMonth(m)}</option>)}
+              </select>
+              <button className="icon-btn" onClick={() => pickMonth(shiftMonth(effMonth, 1))} disabled={effMonth === "all" || effMonth >= maxMonth} aria-label="次の月">
+                <IconChevronRight size={16} />
+              </button>
+            </div>
+          )}
         </div>
-        <nav className="side-nav" aria-label="メニュー">
-          {VIEWS.map(({ id, label, Icon }) => (
-            <button key={id} className="side-link" aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
-              <Icon size={20} />{label}
-            </button>
+        <nav className="tabs" role="tablist" aria-label="画面">
+          {VIEWS.map(({ id, label }) => (
+            <button key={id} className="tab" role="tab" aria-selected={view === id} onClick={() => go(id)}>{label}</button>
           ))}
         </nav>
-        <div className="side-foot">
-          {k.mode === "demo" ? (
-            <div className="notice"><span aria-hidden="true">🧪</span><span>デモモード・変更は保存されません{k.loginReady && <><br /><button className="btn btn-sm btn-primary" style={{ marginTop: 8 }} onClick={() => void k.login()}>Google でログイン</button></>}</span></div>
-          ) : k.book ? (
-            <a className="small" href={k.book.url} target="_blank" rel="noreferrer">📗 {k.book.name}</a>
-          ) : null}
-        </div>
-      </aside>
+      </header>
 
-      <main className="main">
-        {k.mode === "demo" && view !== "settings" && (
-          <div className="demo-banner">
-            <span aria-hidden="true">🧪</span>
-            <span className="grow">デモ表示中・ダミーデータで、保存はされません</span>
-            {k.loginReady && <button className="btn btn-sm btn-soft" onClick={k.exitDemo}>終了</button>}
-          </div>
-        )}
+      <main className={`main${view === "list" || view === "summary" ? " wide" : ""}`}>
         {view === "input" && <InputView k={k} slots={slots} categories={categories} resolve={resolve} />}
-        {view === "list" && (
-          <ListView k={k} month={month} setMonth={pickMonth} monthRange={monthRange} slots={slots} categories={categories} resolve={resolve} />
-        )}
-        {view === "summary" && <SummaryView k={k} month={month} setMonth={pickMonth} monthRange={monthRange} slots={slots} />}
+        {view === "list" && <ListView k={k} month={effMonth} slots={slots} categories={categories} resolve={resolve} />}
+        {view === "summary" && <SummaryView k={k} month={effMonth} setMonth={pickMonth} maxMonth={maxMonth} slots={slots} />}
         {view === "settings" && <SettingsView k={k} />}
       </main>
-
-      <nav className="tabbar" aria-label="メニュー">
-        {VIEWS.map(({ id, label, Icon }) => (
-          <button key={id} className="tab" aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
-            <span className="tab-pill"><Icon size={22} /></span>
-            {label}
-          </button>
-        ))}
-      </nav>
-
-      {k.toast && <Toast kind={k.toast.kind} text={k.toast.text} key={k.toast.id} />}
-    </div>
-  );
-}
-
-function Toast({ kind, text }: { kind: "ok" | "error"; text: string }) {
-  return (
-    <div className={`toast ${kind}`} role={kind === "error" ? "alert" : "status"}>
-      <span className="ic">{kind === "error" ? <IconAlert size={14} /> : <IconCheck size={14} strokeWidth={2.6} />}</span>
-      {text}
-    </div>
+      {toast}
+    </>
   );
 }
