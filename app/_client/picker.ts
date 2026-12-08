@@ -40,8 +40,16 @@ declare global {
   }
 }
 
+// Picker の App ID（Google Cloud のプロジェクト番号）。
+// OAuth クライアント ID は「<プロジェクト番号>-xxxx.apps.googleusercontent.com」なので、そこから取るのが確実。
+// 番号が食い違うと、選んだファイルへの読み取り許可がこのアプリに付かず 403 になる。
+export function pickerAppId(): string {
+  const fromClient = (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "").match(/^(\d+)-/)?.[1];
+  return fromClient || (process.env.NEXT_PUBLIC_GOOGLE_APP_ID ?? "").trim();
+}
+
 export function pickerConfigured(): boolean {
-  return !!(process.env.NEXT_PUBLIC_GOOGLE_API_KEY && process.env.NEXT_PUBLIC_GOOGLE_APP_ID);
+  return !!(process.env.NEXT_PUBLIC_GOOGLE_API_KEY && pickerAppId());
 }
 
 // スプレッドシートの URL（または ID そのもの）から ID を取り出す。
@@ -81,7 +89,7 @@ export async function pickSpreadsheet(
   token: string, preselectId?: string | null,
 ): Promise<{ id: string; name: string } | null> {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_API_KEY ?? "";
-  const appId = process.env.NEXT_PUBLIC_GOOGLE_APP_ID ?? "";
+  const appId = pickerAppId();
   if (!apiKey || !appId) throw new Error("ファイル選択画面の設定（API キーとプロジェクト番号）がありません");
   const picker = await loadPicker();
 

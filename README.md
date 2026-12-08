@@ -35,4 +35,4 @@ python3 scripts/gen_dummy.py > dummy.csv      # ダミーの取引 CSV
 |------|------|----------|
 | `GOOGLE_CLIENT_ID` | OAuth クライアント ID（ウェブ） | ログインを出さない（デモのみ） |
 | `GOOGLE_API_KEY` | Google Picker 用の API キー。ウェブサイト制限で配信元と `https://docs.google.com/*` を許可し、API 制限で Google Picker API のみにする | スプレッドシートからの取り込みを出さない |
-| `GOOGLE_APP_ID` | Google Cloud のプロジェクト番号（数字） | 同上 |
+| `GOOGLE_APP_ID` | Google Cloud のプロジェクト番号（数字）。省略可: OAuth クライアント ID の先頭の番号を優先して使う | 同上 |
