@@ -10,3 +10,5 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ok { color: #080; }
 .error { color: #c00; }
 .account { margin-bottom: 12px; }
+.import { margin-top: 32px; border-top: 1px solid #8884; padding-top: 8px; }
+.plan { margin-top: 12px; }
