@@ -159,6 +159,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                   {th("store", "店名")}
                   {th("category", "費目", "only-wide")}
                   {th("amount", "金額", "r")}
+                  <th className="only-wide memo-col">メモ</th>
                 </tr>
               </thead>
               <tbody>
@@ -187,20 +188,18 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                       </td>
                       <td className="store">
                         <span className="store-name">{r.store || "（店名なし）"}</span>
-                        <span className="sub">
-                          <span className="only-narrow">{categoryOf(r)}{r.memo ? "・" : ""}</span>
-                          {r.memo}
-                        </span>
+                        <span className="sub only-narrow">{categoryOf(r)}{r.memo ? `・${r.memo}` : ""}</span>
                       </td>
                       <td className="cat only-wide"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></td>
                       <td className={`amt${amt < 0 ? " neg" : ""}`}>{yen(amt)}</td>
+                      <td className="memo only-wide" title={r.memo || undefined}>{r.memo}</td>
                     </tr>
                   );
                 })}
               </tbody>
               {filtered.length > LIMIT && (
                 <tfoot>
-                  <tr><td colSpan={4} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。フィルタで絞り込んでください。</td></tr>
+                  <tr><td colSpan={5} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。フィルタで絞り込んでください。</td></tr>
                 </tfoot>
               )}
             </table>
