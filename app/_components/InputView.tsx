@@ -199,7 +199,7 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
           <div className="chat-tools">
             {confirmClear ? (
               <>
-                <span className="xs muted">登録済み・取り消したやり取りを消しますか（取引は消えません）</span>
+                <span className="xs muted">やり取りをすべて消しますか（登録した取引は消えません。未登録のカードは消えます）</span>
                 <button className="btn btn-sm btn-danger" onClick={() => { chat.clear(); setConfirmClear(false); }}>消す</button>
                 <button className="btn btn-sm" onClick={() => setConfirmClear(false)}>やめる</button>
               </>
