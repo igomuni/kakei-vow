@@ -9,6 +9,7 @@ import {
 } from "@/app/lib/summary";
 import { activeCount, applyCats, applyFilterExceptCats, EMPTY_FILTER, type TxFilter } from "@/app/lib/filter";
 import { inPeriod as inP, periodBounds, periodDates, type Period } from "@/app/lib/period";
+import { isSheetMismatch, withYearFixed } from "@/app/lib/mismatch";
 import FilterPane from "@/app/_components/FilterPane";
 import Splitter from "@/app/_components/Splitter";
 import { usePersisted } from "@/app/_components/usePersisted";
@@ -68,15 +69,25 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const barRef = useRef<HTMLDivElement>(null);
   useStickyBar(barRef, !wide);
 
-  const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => inP(r.date, month))), [k.rows, month]);
+  // シート名（Numbers の月別シート）と日付の年月が違う行。「食い違いだけ」を選ぶと期間に関係なく並べる。
+  const mismatches = useMemo(() => k.rows.filter(isSheetMismatch), [k.rows]);
+  const fixes = useMemo(() => mismatches.map((r) => withYearFixed(r)).filter((r): r is TxRow => !!r), [mismatches]);
+  const [onlyMis, setOnlyMis] = useState(false);
+  const [confirmFix, setConfirmFix] = useState(false);
+  const showMis = onlyMis && mismatches.length > 0;
+  const inPeriod = useMemo(
+    () => (showMis ? mismatches : month === "all" ? k.rows : k.rows.filter((r) => inP(r.date, month))),
+    [k.rows, month, showMis, mismatches],
+  );
   const bounds = periodDates(month);
   const pb = periodBounds(month);
-  const oneYear = !!pb && pb.from.slice(0, 4) === pb.to.slice(0, 4);
+  const oneYear = !showMis && !!pb && pb.from.slice(0, 4) === pb.to.slice(0, 4);
   // 期間を変えたら日付の絞り込みは外す（日付の欄は期間の初日〜末日を示す）
   const [prevMonth, setPrevMonth] = useState(month);
   if (prevMonth !== month) {
     setPrevMonth(month);
     if (f.from || f.to) setF({ ...f, from: "", to: "" });
+    setOnlyMis(false);
   }
   const catOptions = useMemo(() => categoryTotals(inPeriod).map((c) => c.category), [inPeriod]);
   const searched = useMemo(() => applyFilterExceptCats(inPeriod, f), [inPeriod, f]);
@@ -161,6 +172,35 @@ export default function ListView({ k, month, months, setMonth, slots, categories
             </div>
           </div>
 
+          {mismatches.length > 0 && !k.loading && (
+            <div className="notice warn mismatch">
+              <span>
+                シート名と日付の年月が違う取引が <b className="num">{mismatches.length}</b> 件あります。
+                日付の月で数えるため、別の月の合計に入っています。
+              </span>
+              <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                <button className="btn btn-sm" onClick={() => { setOnlyMis(!showMis); setConfirmFix(false); }}>
+                  {showMis ? "元の表示に戻す" : "その取引を見る"}
+                </button>
+                {fixes.length > 0 && !confirmFix && (
+                  <button className="btn btn-sm" onClick={() => setConfirmFix(true)} disabled={k.busy}>
+                    年をシート名に合わせる（{fixes.length} 件）
+                  </button>
+                )}
+                {confirmFix && (
+                  <>
+                    <span>月日はそのままで、年だけをシート名の年に直します。</span>
+                    <button className="btn btn-primary btn-sm" disabled={k.busy} onClick={async () => {
+                      const ok = await k.updateMany(fixes, `${fixes.length} 件の日付の年を直しました`);
+                      if (ok) setConfirmFix(false);
+                    }}>直す</button>
+                    <button className="btn btn-sm" onClick={() => setConfirmFix(false)}>やめる</button>
+                  </>
+                )}
+              </span>
+            </div>
+          )}
+
           {k.loading ? (
             <p className="empty">読み込み中…</p>
           ) : filtered.length === 0 ? (
@@ -197,6 +237,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                             {!oneYear ? r.date.slice(0, 7).replace("-", "/") + "/" : `${Number(r.date.slice(5, 7))}/`}
                             {Number(r.date.slice(8, 10))}
                             <span className={`wd${wd === 0 ? " sun" : wd === 6 ? " sat" : ""}`}>{WD[wd]}</span>
+                            {showMis && <span className="sheet-tag">シート {r.sheet_name}</span>}
                           </>
                         ) : showDay ? "—" : ""}
                       </td>

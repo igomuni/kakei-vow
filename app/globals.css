@@ -224,6 +224,8 @@ button { cursor: pointer; }
 
 .notice { padding: 8px 12px; border-radius: var(--radius); background: var(--muted-bg); color: var(--text-2); font-size: 12px; }
 .notice.warn { background: var(--warn-bg); color: var(--warn); }
+.notice.mismatch { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.sheet-tag { display: block; font-size: 11px; color: var(--warn); white-space: nowrap; }
 .empty { padding: 32px 12px; text-align: center; color: var(--text-2); font-size: 13px; }
 
 /* トースト */

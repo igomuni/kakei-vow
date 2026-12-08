@@ -7,7 +7,7 @@ import {
   googleClientId, isExpired, requestAccessToken, signOut, type AccessToken,
 } from "@/app/_client/google-auth";
 import {
-  appendTransactions, deleteDictRow, deleteTransaction, ensureBook, ensureTabs, readTabs, readTransactions, updateTransaction,
+  appendTransactions, deleteDictRow, deleteTransaction, ensureBook, ensureTabs, readTabs, readTransactions, updateTransaction, updateTransactions,
   upsertDictRow, type BookRef,
 } from "@/app/_client/book-api";
 import { userDictFromTabs, type BookTab } from "@/app/lib/book";
@@ -152,6 +152,23 @@ export function useKakei() {
       return true;
     });
 
+  // まとめて更新（先に画面へ反映し、失敗したら戻す）。
+  const updateMany = (list: TxRow[], message: string) =>
+    run(async () => {
+      if (list.length === 0) return true;
+      const before = rows;
+      const byUid = new Map(list.map((r) => [r.uid, r]));
+      setRows((prev) => prev.map((r) => byUid.get(r.uid) ?? r));
+      try {
+        if (mode === "google" && book) await updateTransactions(await freshToken(), book.id, list);
+      } catch (e) {
+        setRows(before);
+        throw e;
+      }
+      notify("ok", mode === "demo" ? `${message}（デモ・保存はされません）` : message);
+      return true;
+    });
+
   const remove = (uid: string) =>
     run(async () => {
       const before = rows;
@@ -213,7 +230,7 @@ export function useKakei() {
 
   return {
     loginReady, mode, signedIn: mode === "google" && !!book, token, book, dict, rows, busy, loading, toast,
-    setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, reloadDict, freshToken,
+    setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, updateMany, remove, reloadDict, freshToken,
     dictRows, dictUpsert, dictRemove,
   };
 }
