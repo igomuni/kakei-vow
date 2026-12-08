@@ -7,7 +7,7 @@ import {
   googleClientId, isExpired, requestAccessToken, signOut, type AccessToken,
 } from "@/app/_client/google-auth";
 import {
-  appendTransactions, deleteDictRow, deleteTransaction, ensureBook, readTabs, readTransactions, updateTransaction,
+  appendTransactions, deleteDictRow, deleteTransaction, ensureBook, ensureTabs, readTabs, readTransactions, updateTransaction,
   upsertDictRow, type BookRef,
 } from "@/app/_client/book-api";
 import { userDictFromTabs, type BookTab } from "@/app/lib/book";
@@ -62,15 +62,18 @@ export function useKakei() {
     }
   }
 
-  async function loadAll(t: string, b: BookRef) {
+  // 読み込む前に足りないタブを作り直す。作り直したタブがあれば、その知らせを返す。
+  async function loadAll(t: string, b: BookRef): Promise<string> {
     setLoading(true);
     try {
+      const made = await ensureTabs(t, b.id, defaultDict);
       const [tb, tx] = await Promise.all([
         readTabs(t, b.id, ["stores", "aliases", "category_rules", "ledgers", "meta"]),
         readTransactions(t, b.id),
       ]);
       setTabs(tb);
       setRows(tx.reverse());
+      return made.length ? `（見つからないタブを作り直しました: ${made.join("、")}）` : "";
     } finally {
       setLoading(false);
     }
@@ -83,8 +86,8 @@ export function useKakei() {
       setBook(b);
       setMode("google");
       setRows([]);
-      await loadAll(t, b);
-      notify("ok", created ? "家計簿シートを作成しました" : "家計簿シートを読み込みました");
+      const note = await loadAll(t, b);
+      notify("ok", (created ? "家計簿シートを作成しました" : "家計簿シートを読み込みました") + note);
     });
 
   const reload = () =>
@@ -95,7 +98,8 @@ export function useKakei() {
         return;
       }
       if (!book) return;
-      await loadAll(await freshToken(), book);
+      const note = await loadAll(await freshToken(), book);
+      if (note) notify("ok", `読み込みました${note}`);
     });
 
   const logout = () =>

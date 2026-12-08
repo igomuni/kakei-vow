@@ -108,6 +108,33 @@ export async function ensureBook(token: string, base: Dict): Promise<{ book: Boo
   return { book: await createBook(token, base), created: true };
 }
 
+// 足りないタブを見出し（と初期値）付きで作り直す。作ったタブ名を返す。
+// タブをリネームして退避すると、次の読み込みで空のタブが新しくできる（バックアップ的な使い方）。
+export async function ensureTabs(token: string, id: string, base: Dict): Promise<BookTab[]> {
+  const meta = await call<{ sheets?: { properties: { title: string } }[] }>(
+    token, `${SHEETS}/${id}?fields=sheets.properties.title`);
+  const have = new Set((meta.sheets ?? []).map((s) => s.properties.title));
+  const missing = BOOK_TAB_NAMES.filter((t) => !have.has(t));
+  if (missing.length === 0) return [];
+  await call(token, `${SHEETS}/${id}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      requests: missing.map((title) => ({
+        addSheet: { properties: { title, gridProperties: { frozenRowCount: 1 } } },
+      })),
+    }),
+  });
+  const init = initialTabValues(base);
+  await call(token, `${SHEETS}/${id}/values:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      valueInputOption: "RAW",
+      data: missing.map((t) => ({ range: `${t}!A1`, values: init[t] })),
+    }),
+  });
+  return missing;
+}
+
 // 指定タブの値をまとめて読む（見出し込み）。
 export async function readTabs(
   token: string, id: string, tabs: BookTab[],
