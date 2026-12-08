@@ -42,6 +42,6 @@ export function useChat(mode: string) {
   }, []);
   const patch = useCallback((id: string, p: Partial<ChatTurn>) => setTurns((t) => t.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
   const remove = useCallback((id: string) => setTurns((t) => t.filter((x) => x.id !== id)), []);
-  const clear = useCallback(() => setTurns((t) => t.filter((x) => x.status === "pending")), []);
+  const clear = useCallback(() => setTurns([]), []);
   return { turns, send, patch, remove, clear };
 }
