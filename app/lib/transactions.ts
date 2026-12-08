@@ -97,3 +97,34 @@ export function valuesFromRow(row: TxRow): (string | number)[] {
     return v;
   });
 }
+
+// 編集できる値（画面のフォーム）。
+export type TxPatch = Partial<Pick<TxRow, "date" | "store" | "amount" | "category_override" | "memo">>;
+
+// 行に編集を当てる。
+// - 日付を変えたら、period / sheet_name が旧日付から作られた値だったときだけ追従させる。
+// - 店名を変えたら、辞書の費目（category）を引き直す（resolve が渡されたとき）。
+// - updated_at を更新する。
+export function applyPatch(
+  row: TxRow, patch: TxPatch, now: Date = new Date(), resolve?: (store: string) => string,
+): TxRow {
+  const next: TxRow = { ...row, ...patch, updated_at: now.toISOString() };
+  if (patch.date !== undefined && patch.date !== row.date) {
+    const [oy, om] = row.date.split("-");
+    const [ny, nm] = patch.date.split("-");
+    const derived = !!(ny && nm);
+    if (!row.period || row.period === `${oy}-${om}`) next.period = derived ? `${ny}-${nm}` : "";
+    if (!row.sheet_name || row.sheet_name === `${oy}/${om}`) next.sheet_name = derived ? `${ny}/${nm}` : "";
+  }
+  if (patch.store !== undefined && patch.store !== row.store && resolve) next.category = resolve(patch.store);
+  if (patch.amount !== undefined) next.amount = String(patch.amount).replace(/[,¥円\s]/g, "");
+  return next;
+}
+
+// 値の配列（ヘッダ込み）から、uid → シート上の行番号（1始まり）を引く。
+export function rowNumberOf(values: string[][], uid: string): number {
+  const col = (values[0] ?? []).indexOf("uid");
+  if (col < 0) return -1;
+  for (let i = 1; i < values.length; i++) if (String(values[i]?.[col] ?? "") === uid) return i + 1;
+  return -1;
+}

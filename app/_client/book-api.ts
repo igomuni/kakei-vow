@@ -4,7 +4,9 @@ import {
   BOOK_APP_PROPERTY, BOOK_DEFAULT_NAME, BOOK_TAB_NAMES, initialTabValues, type BookTab,
 } from "@/app/lib/book";
 import type { Dict } from "@/app/lib/dict";
-import { valuesFromRow, type TxRow } from "@/app/lib/transactions";
+import {
+  TRANSACTIONS_COLUMNS, rowNumberOf, rowsFromValues, valuesFromRow, type TxRow,
+} from "@/app/lib/transactions";
 
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -136,4 +138,54 @@ export async function appendValues(
 // transactions タブの末尾に追記する。
 export function appendTransactions(token: string, id: string, rows: TxRow[]): Promise<number> {
   return appendValues(token, id, "transactions", rows.map(valuesFromRow));
+}
+
+// transactions タブを全件読む。
+export async function readTransactions(token: string, id: string): Promise<TxRow[]> {
+  const tabs = await readTabs(token, id, ["transactions"]);
+  return rowsFromValues(tabs.transactions ?? []).filter((r) => r.uid);
+}
+
+// 書き込む直前に uid の行番号を引き直す（他の端末で行がずれていても正しい行に書く）。
+async function locate(token: string, id: string, uid: string): Promise<number> {
+  const tabs = await readTabs(token, id, ["transactions"]);
+  const values = tabs.transactions ?? [];
+  const header = values[0] ?? [];
+  if (TRANSACTIONS_COLUMNS.some((c, i) => header[i] !== c)) {
+    throw new Error("transactions タブの見出しが想定と違うため、書き込みを止めました");
+  }
+  const n = rowNumberOf(values, uid);
+  if (n < 0) throw new Error("この取引はシートに見つかりませんでした（別の端末で削除された可能性があります）");
+  return n;
+}
+
+const LAST_COL = String.fromCharCode(64 + TRANSACTIONS_COLUMNS.length); // 15列 → O
+
+// 1件を上書きする（uid で行を特定）。
+export async function updateTransaction(token: string, id: string, row: TxRow): Promise<void> {
+  const n = await locate(token, id, row.uid);
+  await call(
+    token,
+    `${SHEETS}/${id}/values/${encodeURIComponent(`transactions!A${n}:${LAST_COL}${n}`)}?valueInputOption=RAW`,
+    { method: "PUT", body: JSON.stringify({ values: [valuesFromRow(row)] }) },
+  );
+}
+
+// 1件を削除する（行ごと消す）。
+export async function deleteTransaction(token: string, id: string, uid: string): Promise<void> {
+  const meta = await call<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
+    token, `${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+  const sheet = meta.sheets.find((s) => s.properties.title === "transactions");
+  if (!sheet) throw new Error("transactions タブが見つかりません");
+  const n = await locate(token, id, uid);
+  await call(token, `${SHEETS}/${id}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      requests: [{
+        deleteDimension: {
+          range: { sheetId: sheet.properties.sheetId, dimension: "ROWS", startIndex: n - 1, endIndex: n },
+        },
+      }],
+    }),
+  });
 }

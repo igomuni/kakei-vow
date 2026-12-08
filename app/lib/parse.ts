@@ -113,6 +113,11 @@ function splitRecords(text: string, delim: string): { head: string; amount: numb
   return out;
 }
 
+// 店名（正規化済み）→ 費目。辞書に無ければ ""。編集画面で店名を直したときにも使う。
+export function categorize(data: Dict, store: string, ledger: string): string {
+  return makeResolver(data, ledger)(store);
+}
+
 export function parseText(data: Dict, text: string, ledger: string): ParsedRow[] {
   const info = ledgerOf(data, ledger);
   const book = info?.voice_book ?? "月次";
@@ -138,4 +143,11 @@ export function parseText(data: Dict, text: string, ledger: string): ParsedRow[]
     });
   }
   return rows;
+}
+
+// 「今日」「昨日」「おととい」を日付に置き換える（解析の前処理）。
+export function expandRelativeDays(text: string, now: Date = new Date()): string {
+  const fmt = (d: Date) => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  const ago = (n: number) => fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+  return text.replace(/一昨日|おととい/g, ago(2)).replace(/昨日|きのう/g, ago(1)).replace(/今日|きょう/g, ago(0));
 }

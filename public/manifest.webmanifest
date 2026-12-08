@@ -1,0 +1,16 @@
+{
+  "name": "kakei-vow 音声家計簿",
+  "short_name": "家計簿",
+  "description": "話すだけでつけられる家計簿。データは自分の Google ドライブに保存。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f4f8",
+  "theme_color": "#4f46e5",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

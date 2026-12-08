@@ -9,3 +9,5 @@ next-env.d.ts
 data/
 input/
 __pycache__/
+# Next.js の開発サーバーが生成する
+AGENTS.md
