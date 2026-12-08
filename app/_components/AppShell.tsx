@@ -1,28 +1,27 @@
 "use client";
 
-// アプリの骨組み: 上の見出し（月の選択）とタブ、画面の切り替え、トースト。
+// アプリの骨組み: 上の見出しとタブ、一覧では横スクロールの月の選択、画面の切り替え、トースト。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { categoryOptions } from "@/app/lib/categories";
 import { categorize } from "@/app/lib/parse";
-import { categoryOf, categorySlots, currentMonth, formatMonth, monthsWithData, shiftMonth, UNCATEGORIZED } from "@/app/lib/summary";
+import { categoryOf, categorySlots, currentMonth, monthsWithData, shiftMonth, UNCATEGORIZED } from "@/app/lib/summary";
 import { useKakei } from "@/app/_components/useKakei";
 import InputView from "@/app/_components/InputView";
 import ListView from "@/app/_components/ListView";
-import SummaryView from "@/app/_components/SummaryView";
+import MonthStrip from "@/app/_components/MonthStrip";
 import SettingsView from "@/app/_components/SettingsView";
 import Welcome from "@/app/_components/Welcome";
-import { IconChevronLeft, IconChevronRight } from "@/app/_components/Icons";
 
 const VIEWS = [
   { id: "input", label: "入力" },
   { id: "list", label: "一覧" },
-  { id: "summary", label: "分析" },
   { id: "settings", label: "設定" },
 ] as const;
 type View = (typeof VIEWS)[number]["id"];
 
 const viewFromHash = (): View => {
   const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#\/?/, "");
+  if (h === "summary") return "list"; // 分析は一覧の右に移った
   return (VIEWS.find((v) => v.id === h)?.id ?? "input") as View;
 };
 
@@ -66,12 +65,20 @@ export default function AppShell() {
   const now = currentMonth();
   const maxMonth = months[0] && months[0] > now ? months[0] : now;
   const minMonth = months[months.length - 1] ?? now;
-  // 選べる月（新しい順・データの無い月も間を埋める）
+  // 選べる月（古い順・データの無い月も間を埋める）
   const monthOptions = useMemo(() => {
     const out: string[] = [];
     for (let m = maxMonth; m >= minMonth && out.length < 600; m = shiftMonth(m, -1)) out.push(m);
-    return out;
+    return out.reverse();
   }, [maxMonth, minMonth]);
+  const monthCounts = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const r of k.rows) {
+      const m = r.date.slice(0, 7);
+      c.set(m, (c.get(m) ?? 0) + 1);
+    }
+    return c;
+  }, [k.rows]);
 
   // 今月にデータが無ければ、データのある最新の月を出す（利用者が月を動かすまで）
   useEffect(() => {
@@ -82,8 +89,6 @@ export default function AppShell() {
     setMonth(m);
     setMonthPinned(true);
   };
-  // 分析は「すべて」を持たない
-  const effMonth = view === "summary" && month === "all" ? (months[0] ?? now) : month;
 
   const slots = useMemo(() => categorySlots(k.rows), [k.rows]);
   const categories = useMemo(
@@ -104,7 +109,6 @@ export default function AppShell() {
     return <>{<Welcome k={k} />}{toast}</>;
   }
 
-  const showMonth = view === "list" || view === "summary";
   return (
     <>
       <header className="header" ref={headerRef}>
@@ -112,32 +116,21 @@ export default function AppShell() {
           <h1>家計簿</h1>
           {k.mode === "demo" && <span className="badge" title="ダミーデータ・保存されません">デモ</span>}
           <span className="grow" />
-          {showMonth && (
-            <div className="row" style={{ gap: 4 }}>
-              <button className="icon-btn" onClick={() => pickMonth(shiftMonth(effMonth === "all" ? maxMonth : effMonth, -1))} disabled={effMonth === "all" || effMonth <= minMonth} aria-label="前の月">
-                <IconChevronLeft size={16} />
-              </button>
-              <select className="select compact" value={effMonth} onChange={(e) => pickMonth(e.target.value)} aria-label="月">
-                {view === "list" && <option value="all">すべての期間</option>}
-                {monthOptions.map((m) => <option key={m} value={m}>{formatMonth(m)}</option>)}
-              </select>
-              <button className="icon-btn" onClick={() => pickMonth(shiftMonth(effMonth, 1))} disabled={effMonth === "all" || effMonth >= maxMonth} aria-label="次の月">
-                <IconChevronRight size={16} />
-              </button>
-            </div>
-          )}
+          {k.signedIn && k.book && <a className="xs muted" href={k.book.url} target="_blank" rel="noreferrer">シートを開く</a>}
         </div>
         <nav className="tabs" role="tablist" aria-label="画面">
           {VIEWS.map(({ id, label }) => (
             <button key={id} className="tab" role="tab" aria-selected={view === id} onClick={() => go(id)}>{label}</button>
           ))}
         </nav>
+        {view === "list" && <MonthStrip months={monthOptions} value={month} counts={monthCounts} onChange={pickMonth} />}
       </header>
 
-      <main className={`main${view === "list" || view === "summary" ? " wide" : ""}`}>
+      <main className={`main${view === "list" ? " wide" : ""}`}>
         {view === "input" && <InputView k={k} slots={slots} categories={categories} resolve={resolve} />}
-        {view === "list" && <ListView k={k} month={effMonth} slots={slots} categories={categories} resolve={resolve} />}
-        {view === "summary" && <SummaryView k={k} month={effMonth} setMonth={pickMonth} maxMonth={maxMonth} slots={slots} />}
+        {view === "list" && (
+          <ListView k={k} month={month} months={monthOptions} setMonth={pickMonth} slots={slots} categories={categories} resolve={resolve} />
+        )}
         {view === "settings" && <SettingsView k={k} />}
       </main>
       {toast}

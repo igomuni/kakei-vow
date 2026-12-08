@@ -37,7 +37,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 // end（既定: 今日）までの months か月分。今月は end の日付までに限る。
 export function demoTransactions(opts: { months?: number; perMonth?: number; seed?: number; end?: Date } = {}): TxRow[] {
-  const { months = 7, perMonth = 34, seed = 7, end = new Date() } = opts;
+  const { months = 30, perMonth = 34, seed = 7, end = new Date() } = opts;
   const r = rng(seed);
   const between = (lo: number, hi: number) => Math.round((lo + r() * (hi - lo)) / 10) * 10;
   const weightSum = STORES.reduce((s, x) => s + x[4], 0);
@@ -73,4 +73,13 @@ export function demoTransactions(opts: { months?: number; perMonth?: number; see
     if (r() < 0.5) push(y, m, 1 + Math.floor(r() * lastDay), "つばめドラッグ", "日用品", -between(200, 800), "返品");
   }
   return rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+// デモ用の各自の辞書（架空）。見出し込みの値で返す。
+export function demoDictTabs(): Record<"stores" | "aliases" | "category_rules", string[][]> {
+  return {
+    stores: [["store", "category"], ["そよかぜ書店", "書籍"], ["ほしぞら電力", "水道光熱"], ["こだま通信", "通信"]],
+    aliases: [["alias", "canonical"], ["さくらスーパ", "さくらスーパー"], ["サクラスーパー", "さくらスーパー"], ["一番星", "らーめん一番星"]],
+    category_rules: [["keyword", "category"], ["遊園地", "レジャー"], ["歯科", "医療"]],
+  };
 }

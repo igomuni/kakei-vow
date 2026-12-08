@@ -9,6 +9,8 @@ import { effectiveCategory, type TxRow } from "@/app/lib/transactions";
 import type { Kakei } from "@/app/_components/useKakei";
 import { useSpeech } from "@/app/_components/useSpeech";
 import CatLabel from "@/app/_components/CatLabel";
+import DictView from "@/app/_components/DictView";
+import { DICT_TABS, DICT_TAB_NAMES, type DictTab } from "@/app/lib/dict-tabs";
 import TxEditor from "@/app/_components/TxEditor";
 import { IconMic, IconX } from "@/app/_components/Icons";
 
@@ -26,6 +28,7 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
   const [text, setText] = useState("");
   const [edits, setEdits] = useState<Record<number, TxRow>>({});
   const [editing, setEditing] = useState<number | null>(null);
+  const [sub, setSub] = useState<"tx" | DictTab>("tx");
 
   const changeText = (t: string) => {
     setText(t);
@@ -55,8 +58,29 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
 
   const ledger = k.dict.ledgers.find((l) => l.id === k.dict.default_ledger);
 
+  const subtabs = (
+    <div className="subtabs" role="group" aria-label="入力するもの">
+      <button className="chip" aria-pressed={sub === "tx"} onClick={() => setSub("tx")}>取引</button>
+      {DICT_TAB_NAMES.map((t) => (
+        <button key={t} className="chip" aria-pressed={sub === t} onClick={() => setSub(t)}>
+          {DICT_TABS[t].label}<span className="num faint">{k.dictRows(t).length}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  if (sub !== "tx") {
+    return (
+      <section className="view">
+        {subtabs}
+        <DictView key={sub} k={k} tab={sub} categories={categories} />
+      </section>
+    );
+  }
+
   return (
     <section className="view">
+      {subtabs}
       <div className="pane composer">
         <textarea
           value={speech.listening && speech.interim ? `${text} ${speech.interim}` : text}

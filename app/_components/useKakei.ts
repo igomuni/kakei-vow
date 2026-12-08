@@ -2,17 +2,19 @@
 
 // 画面全体の状態（ログイン・家計簿シート・辞書・取引）と操作。
 // データの置き場は2つ: Google（利用者のシート）とデモ（メモリ上のダミー・保存しない）。
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   googleClientId, isExpired, requestAccessToken, signOut, type AccessToken,
 } from "@/app/_client/google-auth";
 import {
-  appendTransactions, deleteTransaction, ensureBook, readTabs, readTransactions, updateTransaction, type BookRef,
+  appendTransactions, deleteDictRow, deleteTransaction, ensureBook, readTabs, readTransactions, updateTransaction,
+  upsertDictRow, type BookRef,
 } from "@/app/_client/book-api";
-import { userDictFromTabs } from "@/app/lib/book";
+import { userDictFromTabs, type BookTab } from "@/app/lib/book";
 import { defaultDict } from "@/app/lib/default-dict";
-import { demoTransactions } from "@/app/lib/demo";
-import { mergeDict, type Dict } from "@/app/lib/dict";
+import { demoDictTabs, demoTransactions } from "@/app/lib/demo";
+import { dictRowsFromValues, valuesFromDictRows, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
+import { mergeDict } from "@/app/lib/dict";
 import type { TxRow } from "@/app/lib/transactions";
 
 export type Mode = "welcome" | "demo" | "google";
@@ -23,7 +25,9 @@ export function useKakei() {
   const [mode, setMode] = useState<Mode>(loginReady ? "welcome" : "demo");
   const [token, setToken] = useState<AccessToken | null>(null);
   const [book, setBook] = useState<BookRef | null>(null);
-  const [dict, setDict] = useState<Dict>(defaultDict);
+  // 各自の辞書タブ（見出し込みの値）。辞書はここから既定辞書に重ねて作る。
+  const [tabs, setTabs] = useState<Partial<Record<BookTab, string[][]>>>(() => (loginReady ? {} : demoDictTabs()));
+  const dict = useMemo(() => mergeDict(defaultDict, userDictFromTabs(tabs)), [tabs]);
   const [rows, setRows] = useState<TxRow[]>(() => (loginReady ? [] : demoTransactions()));
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -61,11 +65,11 @@ export function useKakei() {
   async function loadAll(t: string, b: BookRef) {
     setLoading(true);
     try {
-      const [tabs, tx] = await Promise.all([
+      const [tb, tx] = await Promise.all([
         readTabs(t, b.id, ["stores", "aliases", "category_rules", "ledgers", "meta"]),
         readTransactions(t, b.id),
       ]);
-      setDict(mergeDict(defaultDict, userDictFromTabs(tabs)));
+      setTabs(tb);
       setRows(tx.reverse());
     } finally {
       setLoading(false);
@@ -87,6 +91,7 @@ export function useKakei() {
     run(async () => {
       if (mode === "demo") {
         setRows(demoTransactions());
+        setTabs(demoDictTabs());
         return;
       }
       if (!book) return;
@@ -99,19 +104,20 @@ export function useKakei() {
       tokenRef.current = null;
       setToken(null);
       setBook(null);
-      setDict(defaultDict);
+      setTabs(loginReady ? {} : demoDictTabs());
       setRows(loginReady ? [] : demoTransactions());
       setMode(loginReady ? "welcome" : "demo");
     });
 
   const startDemo = () => {
     setRows(demoTransactions());
-    setDict(defaultDict);
+    setTabs(demoDictTabs());
     setMode("demo");
   };
 
   const exitDemo = () => {
     setRows([]);
+    setTabs({});
     setMode("welcome");
   };
 
@@ -156,6 +162,45 @@ export function useKakei() {
       return true;
     });
 
+  // ---- 各自の辞書（店名・表記ゆれ・費目ルール） ----
+  const dictRows = (tab: DictTab): DictRow[] => dictRowsFromValues(tab, tabs[tab] ?? []);
+  const setDictRows = (tab: DictTab, list: DictRow[]) => setTabs((prev) => ({ ...prev, [tab]: valuesFromDictRows(tab, list) }));
+
+  // 追加・編集（oldKey があればその行を置き換える）。
+  const dictUpsert = (tab: DictTab, row: DictRow, oldKey?: string) =>
+    run(async () => {
+      if (!row.key.trim() || !row.value.trim()) throw new Error("両方の欄を入れてください");
+      const before = dictRows(tab);
+      const r = { key: row.key.trim(), value: row.value.trim() };
+      const target = oldKey ?? r.key;
+      const exists = before.some((x) => x.key === target);
+      if (oldKey === undefined && before.some((x) => x.key === r.key)) throw new Error(`「${r.key}」はもうあります（行を押して直してください）`);
+      if (oldKey !== undefined && oldKey !== r.key && before.some((x) => x.key === r.key)) throw new Error(`「${r.key}」はもうあります`);
+      setDictRows(tab, exists ? before.map((x) => (x.key === target ? r : x)) : [...before, r]);
+      try {
+        if (mode === "google" && book) await upsertDictRow(await freshToken(), book.id, tab, r, oldKey);
+      } catch (e) {
+        setDictRows(tab, before);
+        throw e;
+      }
+      notify("ok", oldKey === undefined ? "辞書に追加しました" : "辞書を更新しました");
+      return true;
+    });
+
+  const dictRemove = (tab: DictTab, key: string) =>
+    run(async () => {
+      const before = dictRows(tab);
+      setDictRows(tab, before.filter((x) => x.key !== key));
+      try {
+        if (mode === "google" && book) await deleteDictRow(await freshToken(), book.id, tab, key);
+      } catch (e) {
+        setDictRows(tab, before);
+        throw e;
+      }
+      notify("ok", "辞書から削除しました");
+      return true;
+    });
+
   const reloadDict = () =>
     run(async () => {
       if (mode !== "google" || !book) return;
@@ -165,6 +210,7 @@ export function useKakei() {
   return {
     loginReady, mode, signedIn: mode === "google" && !!book, token, book, dict, rows, busy, loading, toast,
     setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, reloadDict, freshToken,
+    dictRows, dictUpsert, dictRemove,
   };
 }
 
