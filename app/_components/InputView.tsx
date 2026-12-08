@@ -1,7 +1,8 @@
 "use client";
 
 // 入力: 話した（書いた）テキスト → その場で解析 → 表で確認・手直し → 保存。
-import { useCallback, useMemo, useState } from "react";
+// PC は「入力 | 辞書 | 最近入れた取引」の 3 ペイン（間のつまみで幅を変えられる）。スマホは「取引 / 各辞書」を切り替える。
+import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import { fillMissingDates, txRowFromParsed } from "@/app/lib/book";
 import { expandRelativeDays, parseText } from "@/app/lib/parse";
 import { amountOf, categoryOf, todayISO, weekdayOf, yen } from "@/app/lib/summary";
@@ -13,9 +14,15 @@ import DictView from "@/app/_components/DictView";
 import { DICT_TABS, DICT_TAB_NAMES, type DictTab } from "@/app/lib/dict-tabs";
 import TxEditor from "@/app/_components/TxEditor";
 import { IconMic, IconX } from "@/app/_components/Icons";
+import { useMedia } from "@/app/_components/useMedia";
+import { usePersisted } from "@/app/_components/usePersisted";
+import Splitter from "@/app/_components/Splitter";
 
 const EXAMPLE = "今日 さくらスーパー 2380円 カフェこもれび 640円";
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
+const INPUT_W = { def: 420, min: 320, max: 640 };
+const RECENT_W = { def: 340, min: 260, max: 560 };
+const RECENT = 40;
 
 type Props = {
   k: Kakei;
@@ -29,6 +36,11 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
   const [edits, setEdits] = useState<Record<number, TxRow>>({});
   const [editing, setEditing] = useState<number | null>(null);
   const [sub, setSub] = useState<"tx" | DictTab>("tx");
+  const wide = useMedia("(min-width: 1024px)");
+  const [dictTab, setDictTab] = useState<DictTab>(DICT_TAB_NAMES[0]);
+  const [inputW, setInputW] = usePersisted("kakei:inputWidth", INPUT_W.def);
+  const [recentW, setRecentW] = usePersisted("kakei:recentWidth", RECENT_W.def);
+  const [recentSel, setRecentSel] = useState<string | null>(null);
 
   const changeText = (t: string) => {
     setText(t);
@@ -69,7 +81,7 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
     </div>
   );
 
-  if (sub !== "tx") {
+  if (!wide && sub !== "tx") {
     return (
       <section className="view">
         {subtabs}
@@ -78,9 +90,8 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
     );
   }
 
-  return (
-    <section className="view">
-      {subtabs}
+  const entry = (
+    <>
       <div className="pane composer">
         <textarea
           value={speech.listening && speech.interim ? `${text} ${speech.interim}` : text}
@@ -155,6 +166,66 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
             </button>
           </div>
         </div>
+      )}
+    </>
+  );
+
+  const recent = k.rows.slice(-RECENT).reverse();
+  const recentRow = recentSel ? k.rows.find((r) => r.uid === recentSel) ?? null : null;
+
+  return (
+    <section className="view">
+      {wide ? (
+        <div className="list-layout" style={{ "--fw": `${inputW}px`, "--aw": `${recentW}px` } as CSSProperties}>
+          <div className="side stack" aria-label="入力">{entry}</div>
+          <Splitter label="入力の幅" width={inputW} limits={INPUT_W} dir={1} onChange={setInputW} />
+          <div className="stack">
+            <div className="subtabs" role="group" aria-label="辞書">
+              {DICT_TAB_NAMES.map((t) => (
+                <button key={t} className="chip" aria-pressed={dictTab === t} onClick={() => setDictTab(t)}>
+                  {DICT_TABS[t].label}<span className="num faint">{k.dictRows(t).length}</span>
+                </button>
+              ))}
+            </div>
+            <DictView key={dictTab} k={k} tab={dictTab} categories={categories} />
+          </div>
+          <Splitter label="最近入れた取引の幅" width={recentW} limits={RECENT_W} dir={-1} onChange={setRecentW} />
+          <aside className="pane side" aria-label="最近入れた取引">
+            <div className="pane-head"><h2>最近入れた取引</h2><span className="xs faint">新しい順・押すと直せます</span></div>
+            {recent.length === 0 ? (
+              <p className="empty">まだありません。</p>
+            ) : (
+              <table className="table">
+                <tbody>
+                  {recent.map((r) => (
+                    <tr key={r.uid} className="click" onClick={() => setRecentSel(r.uid)}>
+                      <td className="day">{r.date ? `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))}` : "—"}</td>
+                      <td className="store">
+                        <span className="store-name">{r.store || "（店名なし）"}</span>
+                        <span className="sub"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></span>
+                      </td>
+                      <td className={`amt${amountOf(r) < 0 ? " neg" : ""}`}>{yen(amountOf(r))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </aside>
+        </div>
+      ) : (
+        <>
+          {subtabs}
+          {entry}
+        </>
+      )}
+
+      {recentRow && (
+        <TxEditor
+          key={recentRow.uid} row={recentRow} ledger={k.dict.default_ledger} book={ledger?.voice_book ?? "月次"}
+          categories={categories} resolve={resolve} busy={k.busy} onClose={() => setRecentSel(null)}
+          onSave={async (row) => { if (await k.update(row)) setRecentSel(null); }}
+          onDelete={async (uid) => { if (await k.remove(uid)) setRecentSel(null); }}
+        />
       )}
 
       {editing !== null && drafts[editing] && (

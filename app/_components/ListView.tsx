@@ -1,18 +1,22 @@
 "use client";
 
-// 一覧: 表で表示。日付・店名・費目・金額で並べ替え、検索・費目で絞り込み、行を押して編集（シート）。
-// PC は「絞り込み | 表 | 分析」の 3 ペイン、スマホは「表 / 分析」を切り替える。
-import { useMemo, useState } from "react";
+// 一覧: 表で表示。日付・店名・費目・金額で並べ替え、フィルタで絞り込み、行を押して編集（シート）。
+// PC は「フィルタ | 表 | 分析」の 3 ペイン（間のつまみで幅を変えられる）、スマホは「表 / 分析」を切り替える。
+import { useMemo, useState, type CSSProperties } from "react";
 import {
-  amountOf, categoryOf, categoryTotals, matches, monthOf, sum, weekdayOf, yen,
+  amountOf, categoryOf, categoryTotals, monthOf, sum, weekdayOf, yen,
 } from "@/app/lib/summary";
+import { activeCount, applyCats, applyFilterExceptCats, EMPTY_FILTER, type TxFilter } from "@/app/lib/filter";
+import FilterPane from "@/app/_components/FilterPane";
+import Splitter from "@/app/_components/Splitter";
+import { usePersisted } from "@/app/_components/usePersisted";
 import { effectiveCategory, type TxRow } from "@/app/lib/transactions";
 import type { Kakei } from "@/app/_components/useKakei";
 import { useMedia } from "@/app/_components/useMedia";
 import CatLabel from "@/app/_components/CatLabel";
 import TxEditor from "@/app/_components/TxEditor";
 import AnalysisPane from "@/app/_components/AnalysisPane";
-import { IconPlus, IconRefresh, IconSearch } from "@/app/_components/Icons";
+import { IconPlus, IconRefresh } from "@/app/_components/Icons";
 
 type Props = {
   k: Kakei;
@@ -27,6 +31,8 @@ type Props = {
 type SortKey = "date" | "store" | "category" | "amount";
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 const LIMIT = 500;
+const FILTER_W = { def: 240, min: 180, max: 420 };
+const ANALYSIS_W = { def: 380, min: 300, max: 720 };
 
 function compare(a: TxRow, b: TxRow, key: SortKey): number {
   switch (key) {
@@ -39,20 +45,24 @@ function compare(a: TxRow, b: TxRow, key: SortKey): number {
 
 export default function ListView({ k, month, months, setMonth, slots, categories, resolve }: Props) {
   const wide = useMedia("(min-width: 1024px)");
-  const [query, setQuery] = useState("");
-  const [cat, setCat] = useState<string | null>(null);
+  const [f, setF] = useState<TxFilter>(EMPTY_FILTER);
+  const [filterW, setFilterW] = usePersisted("kakei:filterWidth", FILTER_W.def);
+  const [analysisW, setAnalysisW] = usePersisted("kakei:analysisWidth", ANALYSIS_W.def);
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const [pane, setPane] = useState<"list" | "analysis">("list");
 
   const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => monthOf(r.date) === month)), [k.rows, month]);
-  const cats = useMemo(() => categoryTotals(inPeriod), [inPeriod]);
-  const searched = useMemo(() => inPeriod.filter((r) => matches(r, query)), [inPeriod, query]);
+  const catOptions = useMemo(() => categoryTotals(inPeriod).map((c) => c.category), [inPeriod]);
+  const searched = useMemo(() => applyFilterExceptCats(inPeriod, f), [inPeriod, f]);
+  const catCounts = useMemo(() => new Map(categoryTotals(searched).map((c) => [c.category, c.count])), [searched]);
   const filtered = useMemo(() => {
-    const list = searched.filter((r) => !cat || categoryOf(r) === cat);
+    const list = applyCats(searched, f.cats);
     return [...list].sort((a, b) => compare(a, b, sortKey) * sortDir || (b.date < a.date ? -1 : 1));
-  }, [searched, cat, sortKey, sortDir]);
+  }, [searched, f.cats, sortKey, sortDir]);
+  const nActive = activeCount(f);
+  const oneCat = f.cats.length === 1 && catOptions.includes(f.cats[0]) ? f.cats[0] : null;
   const shown = filtered.slice(0, LIMIT);
   const total = sum(filtered);
   const ledger = k.dict.ledgers.find((l) => l.id === k.dict.default_ledger);
@@ -88,43 +98,19 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   };
 
   const filters = (
-    <div className="stack">
-      <div className="input-wrap">
-        <IconSearch size={16} />
-        <input className="input" type="search" placeholder="店名・メモ・金額" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="検索" />
-      </div>
-      {wide ? (
-        <div className="stack" style={{ gap: 2 }}>
-          <p className="xs muted" style={{ padding: "4px 2px" }}>費目</p>
-          {[{ category: null as string | null, count: inPeriod.length, total: sum(inPeriod) }, ...cats].map((c) => (
-            <button
-              key={c.category ?? "__all"} className="chip" aria-pressed={cat === c.category}
-              style={{ borderRadius: 6, justifyContent: "space-between", border: 0, minHeight: 30 }}
-              onClick={() => setCat(cat === c.category ? null : c.category)}
-            >
-              {c.category === null ? "すべて" : <CatLabel category={c.category} slot={slots[c.category] ?? 0} />}
-              <span className="num faint">{c.count}</span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <select className="select" value={cat ?? ""} onChange={(e) => setCat(e.target.value || null)} aria-label="費目で絞り込む">
-          <option value="">すべての費目（{inPeriod.length} 件）</option>
-          {cats.map((c) => <option key={c.category} value={c.category}>{c.category}（{c.count} 件）</option>)}
-        </select>
-      )}
-    </div>
+    <FilterPane f={f} setF={setF} categories={catOptions} catCounts={catCounts} slots={slots} collapsible={!wide} />
   );
 
   const analysis = (
-    <AnalysisPane rows={k.rows} scope={searched} month={month} months={months} cat={cat} onCat={setCat} onMonth={setMonth} slots={slots} />
+    <AnalysisPane rows={k.rows} scope={searched} month={month} months={months} cat={oneCat} onCat={(c) => setF({ ...f, cats: c ? [c] : [] })} onMonth={setMonth} slots={slots} />
   );
 
   let lastDate = "";
   return (
     <section className="view">
-      <div className="list-layout">
-        {wide ? <aside className="pane pane-pad side" aria-label="絞り込み">{filters}</aside> : filters}
+      <div className="list-layout" style={{ "--fw": `${filterW}px`, "--aw": `${analysisW}px` } as CSSProperties}>
+        {wide ? <aside className="pane side" aria-label="フィルタ">{filters}</aside> : <div className="pane">{filters}</div>}
+        {wide && <Splitter label="フィルタの幅" width={filterW} limits={FILTER_W} dir={1} onChange={setFilterW} />}
         {!wide && (
           <div className="seg" role="group" aria-label="表示" style={{ alignSelf: "flex-start" }}>
             <button aria-pressed={pane === "list"} onClick={() => setPane("list")}>一覧</button>
@@ -139,7 +125,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
               <span className="num">{filtered.length.toLocaleString()}</span> 件
               <span className="faint" style={{ fontWeight: 400 }}>・</span>
               <span className="num">{yen(total)}</span>
-              {cat && <button className="badge badge-accent" style={{ marginLeft: 6, cursor: "pointer" }} onClick={() => setCat(null)} title="費目の絞り込みを外す">{cat} ✕</button>}
+              {nActive > 0 && <button className="badge badge-accent" style={{ marginLeft: 6, cursor: "pointer" }} onClick={() => setF(EMPTY_FILTER)} title="フィルタを外す">フィルタ {nActive} ✕</button>}
             </h2>
             <div className="row" style={{ gap: 6 }}>
               <button className="icon-btn" onClick={() => void k.reload()} disabled={k.busy || k.loading} aria-label="読み直す" title="読み直す">
@@ -154,7 +140,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
           {k.loading ? (
             <p className="empty">読み込み中…</p>
           ) : filtered.length === 0 ? (
-            <p className="empty">{query || cat ? "条件に合う取引がありません。" : "この月の取引はまだありません。「入力」から記録するか「追加」で入れられます。"}</p>
+            <p className="empty">{nActive > 0 ? "条件に合う取引がありません。" : "この月の取引はまだありません。「入力」から記録するか「追加」で入れられます。"}</p>
           ) : (
             <table className="table">
               <thead>
@@ -204,7 +190,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
               </tbody>
               {filtered.length > LIMIT && (
                 <tfoot>
-                  <tr><td colSpan={4} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。検索や費目で絞り込んでください。</td></tr>
+                  <tr><td colSpan={4} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。フィルタで絞り込んでください。</td></tr>
                 </tfoot>
               )}
             </table>
@@ -213,6 +199,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
 
         )}
 
+        {wide && <Splitter label="分析の幅" width={analysisW} limits={ANALYSIS_W} dir={-1} onChange={setAnalysisW} />}
         {(wide || pane === "analysis") && (
           <aside className="pane side analysis-pane" aria-label="分析">{analysis}</aside>
         )}

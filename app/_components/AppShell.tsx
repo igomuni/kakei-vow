@@ -126,7 +126,7 @@ export default function AppShell() {
         {view === "list" && <MonthStrip months={monthOptions} value={month} counts={monthCounts} onChange={pickMonth} />}
       </header>
 
-      <main className={`main${view === "list" ? " wide" : ""}`}>
+      <main className={`main${view === "list" || view === "input" ? " wide" : ""}`}>
         {view === "input" && <InputView k={k} slots={slots} categories={categories} resolve={resolve} />}
         {view === "list" && (
           <ListView k={k} month={month} months={monthOptions} setMonth={pickMonth} slots={slots} categories={categories} resolve={resolve} />

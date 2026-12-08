@@ -1,6 +1,6 @@
 "use client";
 
-// 一覧の右のペイン: 期間の合計・前月比・費目の内訳（押すとその費目で絞り込み）・月の推移（全期間）・日ごとの支出。
+// 一覧の右のペイン: 期間の合計・前月比・費目の内訳（円グラフ。押すとその費目で絞り込み）・月の推移（全期間）・日ごとの支出。
 import { useMemo } from "react";
 import {
   categoryTotals, currentMonth, dailyTotals, formatMonth, monthOf, monthTotals, previousBasis, sum, UNCATEGORIZED, yen,
@@ -9,6 +9,7 @@ import type { TxRow } from "@/app/lib/transactions";
 import BarChart from "@/app/_components/BarChart";
 import ScrollBarChart from "@/app/_components/ScrollBarChart";
 import CatLabel from "@/app/_components/CatLabel";
+import PieChart, { type Slice } from "@/app/_components/PieChart";
 
 type Props = {
   rows: TxRow[]; // 全取引（月の推移・前月比用）
@@ -27,7 +28,20 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
   const all = month === "all";
   const total = sum(scope);
   const cats = useMemo(() => categoryTotals(scope), [scope]);
-  const catMax = Math.max(1, ...cats.map((c) => c.total));
+  const slotOf = (c: string) => (c === UNCATEGORIZED ? 0 : slots[c] ?? 0);
+  // 円グラフ: 正の額だけ。色のない費目（slot 0）は「その他」にまとめる
+  const slices = useMemo(() => {
+    const out: Slice[] = [];
+    let rest = 0;
+    for (const c of cats) {
+      if (c.total <= 0) continue;
+      const slot = c.category === UNCATEGORIZED ? 0 : slots[c.category] ?? 0;
+      if (slot === 0) rest += c.total;
+      else out.push({ key: c.category, label: c.category, value: c.total, slot, selectable: true });
+    }
+    if (rest > 0) out.push({ key: "__rest", label: "その他", value: rest, slot: 0, selectable: false });
+    return out;
+  }, [cats, slots]);
   const trend = useMemo(() => (months.length ? monthTotals(rows, months[months.length - 1], months.length) : []), [rows, months]);
   const daily = useMemo(() => (all ? [] : dailyTotals(rows, month)), [rows, month, all]);
 
@@ -74,23 +88,28 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
         {cats.length === 0 ? (
           <p className="empty">取引がありません。</p>
         ) : (
+          <>
+          <div className="pie-block">
+            <PieChart
+              slices={slices} active={cat} onSelect={(c) => onCat(cat === c ? null : c)} format={yen}
+              ariaLabel={`費目の内訳: ${cats.map((c) => `${c.category} ${yen(c.total)}`).join("、")}`}
+            />
+          </div>
           <table className="table">
             <tbody>
               {cats.map((c) => {
-                const slot = c.category === UNCATEGORIZED ? 0 : slots[c.category] ?? 0;
+                const slot = slotOf(c.category);
                 return (
                   <tr key={c.category} className="click" aria-selected={cat === c.category} onClick={() => onCat(cat === c.category ? null : c.category)}>
                     <td><CatLabel category={c.category} slot={slot} /></td>
                     <td className="amt">{yen(c.total)}</td>
                     <td className="r num faint" style={{ width: 1 }}>{total > 0 ? `${Math.round((c.total / total) * 100)}%` : ""}</td>
-                    <td className="bar-cell" aria-hidden="true">
-                      <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(0, (c.total / catMax) * 100)}%`, background: `var(--c${slot})` }} /></div>
-                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+          </>
         )}
       </section>
 
