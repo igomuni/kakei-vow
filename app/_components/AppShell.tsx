@@ -3,7 +3,7 @@
 // アプリの骨組み: 上の見出しとタブ、一覧では横スクロールの月の選択、画面の切り替え、トースト。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { categoryOptions } from "@/app/lib/categories";
-import { categorize } from "@/app/lib/parse";
+import { makeLexicon } from "@/app/lib/lexicon";
 import { categoryOf, categorySlots, currentMonth, monthsWithData, shiftMonth, UNCATEGORIZED } from "@/app/lib/summary";
 import { useKakei } from "@/app/_components/useKakei";
 import InputView from "@/app/_components/InputView";
@@ -114,7 +114,8 @@ export default function AppShell() {
     [slots, k0.dict, k0.rows],
   );
   const { dict } = k;
-  const resolve = useCallback((store: string) => categorize(dict, store, dict.default_ledger), [dict]);
+  // 店名の照合・費目の推定（辞書＋これまでの取引）
+  const lex = useMemo(() => makeLexicon(dict, k0.rows), [dict, k0.rows]);
 
   const toast = k.toast && <div className={`toast ${k.toast.kind}`} role={k.toast.kind === "error" ? "alert" : "status"} key={k.toast.id}>{k.toast.text}</div>;
 
@@ -146,9 +147,9 @@ export default function AppShell() {
       </header>
 
       <main className={`main${view === "list" || view === "input" ? " wide" : ""}`}>
-        {view === "input" && <InputView k={k0} slots={slots} categories={categories} resolve={resolve} />}
+        {view === "input" && <InputView k={k0} slots={slots} categories={categories} lex={lex} />}
         {view === "list" && (
-          <ListView k={k} month={month} months={monthOptions} setMonth={pickMonth} slots={slots} categories={categories} resolve={resolve} book={book} />
+          <ListView k={k} month={month} months={monthOptions} setMonth={pickMonth} slots={slots} categories={categories} lex={lex} book={book} />
         )}
         {view === "settings" && <SettingsView k={k0} />}
       </main>

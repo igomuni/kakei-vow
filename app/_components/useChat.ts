@@ -41,7 +41,10 @@ export function useChat(mode: string) {
     setTurns((t) => [...t, turn].slice(-MAX));
   }, []);
   const patch = useCallback((id: string, p: Partial<ChatTurn>) => setTurns((t) => t.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
+  // 未登録のカードの行を書き換える（最新の状態に対して当てる）
+  const mapPendingRows = useCallback((f: (r: TxRow) => TxRow) =>
+    setTurns((t) => t.map((x) => (x.status === "pending" ? { ...x, rows: x.rows.map(f) } : x))), []);
   const remove = useCallback((id: string) => setTurns((t) => t.filter((x) => x.id !== id)), []);
   const clear = useCallback(() => setTurns([]), []);
-  return { turns, send, patch, remove, clear };
+  return { turns, send, patch, mapPendingRows, remove, clear };
 }

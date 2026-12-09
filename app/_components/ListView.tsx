@@ -17,6 +17,8 @@ import type { Kakei } from "@/app/_components/useKakei";
 import { useMedia } from "@/app/_components/useMedia";
 import CatLabel from "@/app/_components/CatLabel";
 import TxEditor from "@/app/_components/TxEditor";
+import type { Learn } from "@/app/_components/TxForm";
+import type { Lexicon } from "@/app/lib/lexicon";
 import AnalysisPane from "@/app/_components/AnalysisPane";
 import { IconPlus, IconRefresh } from "@/app/_components/Icons";
 
@@ -27,7 +29,7 @@ type Props = {
   setMonth: (m: string) => void;
   slots: Record<string, number>;
   categories: string[];
-  resolve: (store: string) => string;
+  lex: Lexicon;
   book: string; // いま見ている帳簿（空＝月次）。新しい行はこの帳簿に入る
 };
 
@@ -46,7 +48,7 @@ function compare(a: TxRow, b: TxRow, key: SortKey): number {
   }
 }
 
-export default function ListView({ k, month, months, setMonth, slots, categories, resolve, book }: Props) {
+export default function ListView({ k, month, months, setMonth, slots, categories, lex, book }: Props) {
   const wide = useMedia("(min-width: 1024px)");
   const [f, setF] = useState<TxFilter>(EMPTY_FILTER);
   const [filterW, setFilterW] = usePersisted("kakei:filterWidth", FILTER_W.def);
@@ -108,12 +110,14 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const formProps = {
     book,
     categories,
-    resolve,
+    lex,
     busy: k.busy,
     onSave: async (row: TxRow, isNew: boolean) => {
       const ok = isNew ? await k.add([row]) : await k.update(row);
       if (ok) setSelected(null);
+      return !!ok;
     },
+    onLearn: (items: Learn[]) => k.learn(items),
     onDelete: async (uid: string) => {
       const ok = await k.remove(uid);
       if (ok) setSelected(null);

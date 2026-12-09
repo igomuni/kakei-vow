@@ -4,15 +4,20 @@
 import { useEffect, useRef, useState } from "react";
 import { amountOf, todayISO } from "@/app/lib/summary";
 import { applyPatch, effectiveCategory, monthOfDate, newUid, rowMonth, type TxRow } from "@/app/lib/transactions";
+import type { Lexicon } from "@/app/lib/lexicon";
+
+// 直した内容から辞書に覚えるもの
+export type Learn = { tab: "aliases" | "stores"; key: string; value: string };
 
 export type TxFormProps = {
   row: TxRow | null; // null = 新規
   book: string; // 新規の行の帳簿（空＝月次）
   categories: string[];
-  resolve: (store: string) => string; // 店名 → 辞書の費目
+  lex: Lexicon; // 店名の照合・費目の推定
   busy?: boolean;
   autoFocus?: boolean;
-  onSave: (row: TxRow, isNew: boolean) => Promise<unknown> | void;
+  onSave: (row: TxRow, isNew: boolean) => Promise<boolean> | boolean; // 保存できたら true
+  onLearn?: (items: Learn[], row: TxRow) => Promise<unknown> | void; // 保存のあとに辞書へ覚える
   onDelete?: (uid: string) => Promise<unknown> | void;
   onCancel?: () => void;
 };
@@ -36,8 +41,9 @@ function blankRow(book: string): TxRow {
   };
 }
 
-export default function TxForm({ row, book, categories, resolve, busy, autoFocus, onSave, onDelete, onCancel }: TxFormProps) {
+export default function TxForm({ row, book, categories, lex, busy, autoFocus, onSave, onLearn, onDelete, onCancel }: TxFormProps) {
   const isNew = row === null;
+  const resolve = lex.category;
   const [base] = useState<TxRow>(() => row ?? blankRow(book));
   const [date, setDate] = useState(base.date);
   // 計上月（どの月の家計に数えるか）。日付の年月のままなら日付に追従する。
@@ -50,6 +56,9 @@ export default function TxForm({ row, book, categories, resolve, busy, autoFocus
   const [otherMode, setOtherMode] = useState(false);
   const [memo, setMemo] = useState(base.memo);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // 覚えるかどうか（表記ゆれは音声の原文があるときだけ最初からオン）
+  const [learnAlias, setLearnAlias] = useState(base.store_raw !== "");
+  const [learnStore, setLearnStore] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
   const storeRef = useRef<HTMLInputElement>(null);
 
@@ -66,6 +75,13 @@ export default function TxForm({ row, book, categories, resolve, busy, autoFocus
   const valid = amount.trim() !== "" && Number.isFinite(amountNum) && store.trim() !== "";
   const auto = resolve(store.trim());
   const options = [...new Set([...categories, ...(cat ? [cat] : [])])];
+  const s0 = store.trim();
+  const suggestions = s0 && !lex.isKnown(s0) ? lex.suggest(s0) : [];
+  // 店名を直した: 元の名前（音声の原文、無ければ元の店名）→ 新しい店名を表記ゆれに
+  const raw = isNew ? "" : base.store_raw || base.store;
+  const aliasOffer = !!onLearn && !!raw && !!s0 && s0 !== base.store && raw !== s0 && lex.aliases[raw] !== s0;
+  // 費目を辞書と違うものにした: 店名 → 費目を店名辞書に
+  const storeOffer = !!onLearn && !!s0 && !!cat && cat !== auto && lex.stores[s0] !== cat;
 
   async function save() {
     if (!valid) {
@@ -77,13 +93,22 @@ export default function TxForm({ row, book, categories, resolve, busy, autoFocus
       base, { date, month: monthTouched ? month : monthOfDate(date), store: s, amount: String(amountNum), memo: memo.trim() },
       new Date(), resolve,
     );
+    // 原文の無い行（取り込み・手入力）で店名を直したら、元の店名を原文として残す
+    if (!isNew && !base.store_raw && s !== base.store) next.store_raw = base.store;
     if (isNew) {
       next.store_raw = s;
       next.category = resolve(s);
     }
+    const learns: Learn[] = [];
+    if (aliasOffer && learnAlias) learns.push({ tab: "aliases", key: raw, value: s });
+    if (storeOffer && learnStore) {
+      learns.push({ tab: "stores", key: s, value: cat });
+      next.category = cat; // 店名辞書の費目になるので、直した扱いにしない
+    }
     // 辞書の費目と同じなら override は空にしておく（辞書を直せば追従する）
     next.category_override = cat && cat !== next.category ? cat : "";
-    await onSave(next, isNew);
+    const ok = await onSave(next, isNew);
+    if (ok && learns.length && onLearn) await onLearn(learns, next);
   }
 
   return (
@@ -123,6 +148,14 @@ export default function TxForm({ row, book, categories, resolve, busy, autoFocus
             <span>店名</span>
             <input ref={storeRef} className="input" value={store} onChange={(e) => setStore(e.target.value)} placeholder="例: さくらスーパー" />
           </label>
+          {suggestions.length > 0 && (
+            <div className="full suggest" aria-label="近い店名">
+              <span className="xs faint">もしかして</span>
+              {suggestions.map((x) => (
+                <button key={x} type="button" className="chip" onClick={() => setStore(x)}>{x}</button>
+              ))}
+            </div>
+          )}
           <label className="field full">
             <span>費目{cat && cat === auto && !catTouched ? "（辞書から自動）" : ""}</span>
             {otherMode ? (
@@ -155,6 +188,22 @@ export default function TxForm({ row, book, categories, resolve, busy, autoFocus
             <input className="input" value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="任意" />
           </label>
         </div>
+        {(aliasOffer || storeOffer) && (
+          <div className="learn">
+            {aliasOffer && (
+              <label className="check">
+                <input type="checkbox" checked={learnAlias} onChange={(e) => setLearnAlias(e.target.checked)} />
+                <span>次から「{raw}」は「{s0}」にする<span className="faint">（表記ゆれに登録）</span></span>
+              </label>
+            )}
+            {storeOffer && (
+              <label className="check">
+                <input type="checkbox" checked={learnStore} onChange={(e) => setLearnStore(e.target.checked)} />
+                <span>「{s0}」はいつも「{cat}」にする<span className="faint">（店名辞書に登録）</span></span>
+              </label>
+            )}
+          </div>
+        )}
         <p className="xs faint">返金・手当はマイナスの金額で入れます。</p>
         {!isNew && (
           <p className="meta-line">

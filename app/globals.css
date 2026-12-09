@@ -341,6 +341,10 @@ button { cursor: pointer; }
 .form-grid .full { grid-column: 1 / -1; }
 .form-actions { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border-soft); position: sticky; bottom: 0; background: var(--pane); border-radius: 0 0 var(--radius) var(--radius); }
 .meta-line { font-size: 11px; color: var(--text-3); word-break: break-all; }
+.suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -4px; }
+.learn { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--accent-soft); }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
+.check input { margin-top: 2px; accent-color: var(--accent); }
 
 /* ---------- 設定・取り込み ---------- */
 .settings-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
