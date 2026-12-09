@@ -3,12 +3,11 @@
 // 取引の追加・編集フォーム。PC は一覧の右のペイン、スマホはシート（TxEditor）の中で使う。
 import { useEffect, useRef, useState } from "react";
 import { amountOf, todayISO } from "@/app/lib/summary";
-import { applyPatch, effectiveCategory, newUid, type TxRow } from "@/app/lib/transactions";
+import { applyPatch, effectiveCategory, monthOfDate, newUid, rowMonth, type TxRow } from "@/app/lib/transactions";
 
 export type TxFormProps = {
   row: TxRow | null; // null = 新規
-  ledger: string;
-  book: string;
+  book: string; // 新規の行の帳簿（空＝月次）
   categories: string[];
   resolve: (store: string) => string; // 店名 → 辞書の費目
   busy?: boolean;
@@ -20,21 +19,30 @@ export type TxFormProps = {
 
 const OTHER = "__other__";
 
-function blankRow(ledger: string, book: string): TxRow {
+const SOURCE_LABEL: Record<string, string> = {
+  numbers: "Numbers から取り込み",
+  input: "入力画面",
+  form: "手入力",
+  csv: "CSV から取り込み",
+};
+
+function blankRow(book: string): TxRow {
   const now = new Date();
   const ts = now.toISOString();
   const date = todayISO(now);
   return {
-    uid: newUid(now), ledger, date, store: "", store_raw: "", amount: "", category: "", category_override: "",
-    book, period: date.slice(0, 7), memo: "", sheet_name: date.slice(0, 7).replace("-", "/"), source: "web",
-    created_at: ts, updated_at: ts,
+    uid: newUid(now), date, month: monthOfDate(date), book, amount: "", store: "", store_raw: "", memo: "",
+    category: "", category_override: "", source: "form", transcribed_at: "", created_at: ts, updated_at: ts,
   };
 }
 
-export default function TxForm({ row, ledger, book, categories, resolve, busy, autoFocus, onSave, onDelete, onCancel }: TxFormProps) {
+export default function TxForm({ row, book, categories, resolve, busy, autoFocus, onSave, onDelete, onCancel }: TxFormProps) {
   const isNew = row === null;
-  const [base] = useState<TxRow>(() => row ?? blankRow(ledger, book));
+  const [base] = useState<TxRow>(() => row ?? blankRow(book));
   const [date, setDate] = useState(base.date);
+  // 計上月（どの月の家計に数えるか）。日付の年月のままなら日付に追従する。
+  const [month, setMonth] = useState(rowMonth(base));
+  const [monthTouched, setMonthTouched] = useState(rowMonth(base) !== monthOfDate(base.date));
   const [store, setStore] = useState(base.store);
   const [amount, setAmount] = useState(base.amount === "" ? "" : String(amountOf(base)));
   const [cat, setCat] = useState(effectiveCategory(base));
@@ -65,7 +73,10 @@ export default function TxForm({ row, ledger, book, categories, resolve, busy, a
       return;
     }
     const s = store.trim();
-    const next = applyPatch(base, { date, store: s, amount: String(amountNum), memo: memo.trim() }, new Date(), resolve);
+    const next = applyPatch(
+      base, { date, month: monthTouched ? month : monthOfDate(date), store: s, amount: String(amountNum), memo: memo.trim() },
+      new Date(), resolve,
+    );
     if (isNew) {
       next.store_raw = s;
       next.category = resolve(s);
@@ -86,7 +97,20 @@ export default function TxForm({ row, ledger, book, categories, resolve, busy, a
         <div className="form-grid">
           <label className="field">
             <span>日付</span>
-            <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <input
+              className="input" type="date" value={date}
+              onChange={(e) => {
+                setDate(e.target.value);
+                if (!monthTouched) setMonth(monthOfDate(e.target.value));
+              }}
+            />
+          </label>
+          <label className="field">
+            <span>計上月</span>
+            <input
+              className="input" type="month" value={month}
+              onChange={(e) => { setMonth(e.target.value); setMonthTouched(e.target.value !== monthOfDate(date)); }}
+            />
           </label>
           <label className="field">
             <span>金額（円）</span>
@@ -135,7 +159,9 @@ export default function TxForm({ row, ledger, book, categories, resolve, busy, a
         {!isNew && (
           <p className="meta-line">
             {base.store_raw && base.store_raw !== base.store ? `音声の原文: ${base.store_raw}・` : ""}
-            {base.source ? `出自: ${base.source}・` : ""}uid: {base.uid}
+            {base.book ? `帳簿: ${base.book}・` : ""}
+            {base.source ? `出自: ${SOURCE_LABEL[base.source] ?? base.source}・` : ""}
+            {base.transcribed_at ? `Numbers 転記済み・` : ""}uid: {base.uid}
           </p>
         )}
       </div>

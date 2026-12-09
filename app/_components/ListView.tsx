@@ -12,7 +12,7 @@ import { inPeriod as inP, periodBounds, periodDates, type Period } from "@/app/l
 import FilterPane from "@/app/_components/FilterPane";
 import Splitter from "@/app/_components/Splitter";
 import { usePersisted } from "@/app/_components/usePersisted";
-import { effectiveCategory, type TxRow } from "@/app/lib/transactions";
+import { effectiveCategory, rowMonth, type TxRow } from "@/app/lib/transactions";
 import type { Kakei } from "@/app/_components/useKakei";
 import { useMedia } from "@/app/_components/useMedia";
 import CatLabel from "@/app/_components/CatLabel";
@@ -28,6 +28,7 @@ type Props = {
   slots: Record<string, number>;
   categories: string[];
   resolve: (store: string) => string;
+  book: string; // いま見ている帳簿（空＝月次）。新しい行はこの帳簿に入る
 };
 
 type SortKey = "date" | "store" | "category" | "amount";
@@ -45,7 +46,7 @@ function compare(a: TxRow, b: TxRow, key: SortKey): number {
   }
 }
 
-export default function ListView({ k, month, months, setMonth, slots, categories, resolve }: Props) {
+export default function ListView({ k, month, months, setMonth, slots, categories, resolve, book }: Props) {
   const wide = useMedia("(min-width: 1024px)");
   const [f, setF] = useState<TxFilter>(EMPTY_FILTER);
   const [filterW, setFilterW] = usePersisted("kakei:filterWidth", FILTER_W.def);
@@ -68,7 +69,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const barRef = useRef<HTMLDivElement>(null);
   useStickyBar(barRef, !wide);
 
-  const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => inP(r.date, month))), [k.rows, month]);
+  const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => inP(`${rowMonth(r)}-01`, month))), [k.rows, month]);
   const bounds = periodDates(month);
   const pb = periodBounds(month);
   const oneYear = !!pb && pb.from.slice(0, 4) === pb.to.slice(0, 4);
@@ -89,7 +90,6 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const oneCat = f.cats.length === 1 && catOptions.includes(f.cats[0]) ? f.cats[0] : null;
   const shown = filtered.slice(0, LIMIT);
   const total = sum(filtered);
-  const ledger = k.dict.ledgers.find((l) => l.id === k.dict.default_ledger);
   const selectedRow = selected && selected !== "new" ? k.rows.find((r) => r.uid === selected) ?? null : null;
 
   const onSort = (key: SortKey) => {
@@ -106,8 +106,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   );
 
   const formProps = {
-    ledger: k.dict.default_ledger,
-    book: ledger?.voice_book ?? "月次",
+    book,
     categories,
     resolve,
     busy: k.busy,

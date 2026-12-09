@@ -3,9 +3,9 @@
 // 一覧の右のペイン: 期間の合計・前月比・費目の内訳（円グラフ。押すとその費目で絞り込み）・月の推移（全期間）・日ごとの支出。
 import { useMemo } from "react";
 import {
-  categoryTotals, currentMonth, dailyTotals, formatMonth, monthOf, monthTotals, previousBasis, sum, UNCATEGORIZED, yen,
+  categoryTotals, currentMonth, dailyTotals, formatMonth, monthTotals, previousBasis, sum, UNCATEGORIZED, yen,
 } from "@/app/lib/summary";
-import type { TxRow } from "@/app/lib/transactions";
+import { rowMonth, type TxRow } from "@/app/lib/transactions";
 import BarChart from "@/app/_components/BarChart";
 import ScrollBarChart from "@/app/_components/ScrollBarChart";
 import CatLabel from "@/app/_components/CatLabel";
@@ -53,7 +53,7 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
   const days = all ? 0 : month === currentMonth(now) ? now.getDate() : daily.length;
   const basis = all ? null : previousBasis(rows, month, now);
   const diff = basis ? total - basis.total : 0;
-  const monthsWithRows = new Set(scope.map((r) => monthOf(r.date)).filter(Boolean)).size;
+  const monthsWithRows = new Set(scope.map(rowMonth).filter(Boolean)).size;
 
   return (
     <div className="analysis">

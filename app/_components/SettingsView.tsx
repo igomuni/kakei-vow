@@ -3,6 +3,7 @@
 // 設定: アカウントと保存先・表示テーマ・辞書・データの取り込み・このアプリについて。
 import type { Kakei } from "@/app/_components/useKakei";
 import ImportPanel from "@/app/_components/ImportPanel";
+import { categorize } from "@/app/lib/parse";
 import { useTheme, type Theme } from "@/app/_components/theme";
 import { IconExternal } from "@/app/_components/Icons";
 
@@ -75,7 +76,7 @@ export default function SettingsView({ k }: { k: Kakei }) {
         <div className="pane-head"><h2>データを取り込む</h2></div>
         <div className="pane-pad">
           {k.signedIn && k.book ? (
-            <ImportPanel book={k.book} getToken={k.freshToken} onDone={() => void k.reloadDict()} notify={k.notify} />
+            <ImportPanel book={k.book} getToken={k.freshToken} onDone={() => void k.reloadDict()} notify={k.notify} resolve={(s) => categorize(k.dict, s, k.dict.default_ledger)} />
           ) : (
             <p className="small muted">ログインすると、これまでの家計簿（CSV やスプレッドシート）を自分のシートへ取り込めます。</p>
           )}

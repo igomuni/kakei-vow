@@ -49,12 +49,12 @@ export function demoTransactions(opts: { months?: number; perMonth?: number; see
   const stamp = end.toISOString();
   const rows: TxRow[] = [];
   let n = 0;
-  const push = (y: number, m: number, d: number, store: string, category: string, amount: number, memo = "") => {
+  const push = (y: number, m: number, d: number, store: string, category: string, amount: number, memo = "", book = "") => {
     n += 1;
     rows.push({
-      uid: `demo-${String(n).padStart(5, "0")}`, ledger: "main", date: `${y}-${pad(m)}-${pad(d)}`,
-      store, store_raw: store, amount: String(amount), category, category_override: "", book: "月次",
-      period: `${y}-${pad(m)}`, memo, sheet_name: `${y}/${pad(m)}`, source: "demo", created_at: stamp, updated_at: stamp,
+      uid: `demo-${String(n).padStart(5, "0")}`, date: `${y}-${pad(m)}-${pad(d)}`, month: `${y}-${pad(m)}`, book,
+      amount: String(amount), store, store_raw: store, memo, category, category_override: "", source: "input",
+      transcribed_at: "", created_at: stamp, updated_at: stamp,
     });
   };
 
@@ -72,6 +72,12 @@ export function demoTransactions(opts: { months?: number; perMonth?: number; see
     }
     if (r() < 0.5) push(y, m, 1 + Math.floor(r() * lastDay), "つばめドラッグ", "日用品", -between(200, 800), "返品");
   }
+  // 特殊帳簿の例（月の合計には入らない）
+  const mv = new Date(end.getFullYear(), end.getMonth() - 2, 1);
+  const [my, mm] = [mv.getFullYear(), mv.getMonth() + 1];
+  push(my, mm, 3, "あおぞら引越センター", "引越", 52000, "", "引越");
+  push(my, mm, 5, "かもめ家具", "家具", 34800, "収納棚", "引越");
+  push(my, mm, 9, "そよかぜ電器", "家電", 41800, "電子レンジ", "引越");
   return rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
 

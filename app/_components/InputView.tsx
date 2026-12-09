@@ -118,7 +118,6 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
     }
   }, [lastId, wide, tab]);
 
-  const ledger = k.dict.ledgers.find((l) => l.id === k.dict.default_ledger);
   const pending = chat.turns.filter((t) => t.status === "pending").length;
   const canSave = !(k.mode === "google" && !k.signedIn);
 
@@ -312,8 +311,7 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
         <TxEditor
           key={editRow.uid}
           row={editRow}
-          ledger={k.dict.default_ledger}
-          book={ledger?.voice_book ?? "月次"}
+          book=""
           categories={categories}
           resolve={resolve}
           busy={k.busy}

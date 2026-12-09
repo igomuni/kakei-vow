@@ -2,7 +2,7 @@
 // 取引・店名辞書・表記ゆれ・費目ルールの CSV を見出しで判定し、ブックの各タブに追記する行へ変換する。
 
 import { BOOK_TABS, type BookTab } from "@/app/lib/book";
-import { TRANSACTIONS_COLUMNS, type TxRow } from "@/app/lib/transactions";
+import { TRANSACTIONS_COLUMNS, isMonthly, monthOfDate, rowMonth, type TxRow } from "@/app/lib/transactions";
 
 // 最小 CSV パーサ（ダブルクォート・改行入りセル・BOM 対応）
 export function parseCSV(text: string): string[][] {
@@ -61,8 +61,11 @@ export type TxImport = {
 };
 
 // 取引 CSV → TxRow[]。uid が無い行は内容（＋同一内容の出現順）から uid を作るので、
-// 同じ CSV を2回取り込んでも重複しない。
-export function txRowsFromCSV(values: string[][], now: Date = new Date()): TxImport {
+// 同じ CSV を2回取り込んでも重複しない。費目が空なら resolve（店名→辞書の費目）で付ける。
+// 古い形（schema_version 1）の CSV も読む: sheet_name が `YYYY/MM` なら計上月、それ以外の名前なら帳簿。
+export function txRowsFromCSV(
+  values: string[][], now: Date = new Date(), resolve?: (store: string) => string,
+): TxImport {
   const header = values[0].map((s) => s.trim());
   const idx = (c: string) => header.indexOf(c);
   const seen = new Map<string, number>();
@@ -81,15 +84,18 @@ export function txRowsFromCSV(values: string[][], now: Date = new Date()): TxImp
     for (const c of TRANSACTIONS_COLUMNS) row[c] = get(c);
     row.date = date;
     row.amount = String(amount);
-    row.ledger ||= "main";
-    row.store_raw ||= row.store;
-    row.period ||= date.slice(0, 7);
-    row.sheet_name ||= date.slice(0, 7).replace("-", "/");
-    row.source ||= "import";
+    const sheet = get("sheet_name");
+    const sm = /^(\d{4})\/(\d{1,2})$/.exec(sheet);
+    if (!/^\d{4}-\d{2}$/.test(row.month)) {
+      row.month = sm ? `${sm[1]}-${sm[2].padStart(2, "0")}` : /^\d{4}-\d{2}$/.test(get("period")) ? get("period") : monthOfDate(date);
+    }
+    if (isMonthly(row)) row.book = sheet && !sm ? sheet : "";
+    if (!row.category && resolve) row.category = resolve(row.store);
+    row.source ||= "csv";
     row.created_at ||= ts;
     row.updated_at ||= ts;
     if (!row.uid) {
-      const key = [row.ledger, date, row.store, amount, row.memo, row.book].join("|");
+      const key = [date, row.store, amount, row.memo, row.book].join("|");
       const n = (seen.get(key) ?? 0) + 1;
       seen.set(key, n);
       row.uid = `imp-${fnv1a(`${key}#${n}`)}`;
@@ -120,11 +126,12 @@ export function withoutExisting<T>(rows: T[], existing: Set<string>, keyOf: (r: 
   });
 }
 
-// 検算用: 年別の件数と合計。
-export function yearlyTotals(rows: Pick<TxRow, "date" | "amount">[]): { year: string; count: number; total: number }[] {
+// 検算用: 年別の件数と合計（月次の行だけ・計上月の年で数える）。
+export function yearlyTotals(rows: Pick<TxRow, "date" | "month" | "book" | "amount">[]): { year: string; count: number; total: number }[] {
   const m = new Map<string, { count: number; total: number }>();
   for (const r of rows) {
-    const y = r.date.slice(0, 4);
+    if (!isMonthly(r)) continue;
+    const y = rowMonth(r).slice(0, 4);
     const e = m.get(y) ?? { count: 0, total: 0 };
     e.count++;
     e.total += Number(r.amount) || 0;
