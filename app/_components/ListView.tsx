@@ -13,6 +13,7 @@ import FilterPane from "@/app/_components/FilterPane";
 import Splitter from "@/app/_components/Splitter";
 import { usePersisted } from "@/app/_components/usePersisted";
 import { effectiveCategory, rowMonth, type TxRow } from "@/app/lib/transactions";
+import { splitList, tagTotals } from "@/app/lib/tags";
 import type { Kakei } from "@/app/_components/useKakei";
 import { useMedia } from "@/app/_components/useMedia";
 import CatLabel from "@/app/_components/CatLabel";
@@ -84,6 +85,10 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const catOptions = useMemo(() => categoryTotals(inPeriod).map((c) => c.category), [inPeriod]);
   const searched = useMemo(() => applyFilterExceptCats(inPeriod, f), [inPeriod, f]);
   const catCounts = useMemo(() => new Map(categoryTotals(searched).map((c) => [c.category, c.count])), [searched]);
+  // タグの候補（期間内に出てくるもの・多い順）と、タグ以外で絞ったときの件数
+  const tagOptions = useMemo(() => tagTotals(inPeriod).map(([t]) => t), [inPeriod]);
+  const untagged = useMemo(() => applyFilterExceptCats(inPeriod, { ...f, tags: [] }), [inPeriod, f]);
+  const tagCounts = useMemo(() => new Map(tagTotals(untagged)), [untagged]);
   const filtered = useMemo(() => {
     const list = applyCats(searched, f.cats);
     return [...list].sort((a, b) => compare(a, b, sortKey) * sortDir || (b.date < a.date ? -1 : 1));
@@ -131,7 +136,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
     </div>
   );
   const filters = (
-    <FilterPane lead={wide ? undefined : seg} f={f} setF={setF} bounds={bounds} categories={catOptions} catCounts={catCounts} slots={slots} collapsible={!wide} />
+    <FilterPane lead={wide ? undefined : seg} f={f} setF={setF} bounds={bounds} categories={catOptions} catCounts={catCounts} tags={tagOptions} tagCounts={tagCounts} slots={slots} collapsible={!wide} />
   );
 
   const analysis = (
@@ -176,7 +181,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                   {th("store", "店名")}
                   {th("category", "費目", "only-wide")}
                   {th("amount", "金額", "r")}
-                  <th className="only-wide memo-col">メモ</th>
+                  <th className="only-wide memo-col">タグ・メモ</th>
                 </tr>
               </thead>
               <tbody>
@@ -205,11 +210,13 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                       </td>
                       <td className="store">
                         <span className="store-name">{r.store || "（店名なし）"}</span>
-                        <span className="sub only-narrow">{categoryOf(r)}{r.memo ? `・${r.memo}` : ""}</span>
+                        <span className="sub only-narrow">{categoryOf(r)}{r.memo ? `・${r.memo}` : ""}{r.tags ? `・#${splitList(r.tags).join(" #")}` : ""}</span>
                       </td>
                       <td className="cat only-wide"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></td>
                       <td className={`amt${amt < 0 ? " neg" : ""}`}>{yen(amt)}</td>
-                      <td className="memo only-wide" title={r.memo || undefined}>{r.memo}</td>
+                      <td className="memo only-wide" title={[r.memo, r.tags].filter(Boolean).join(" / ") || undefined}>
+                        {splitList(r.tags).map((t) => <span key={t} className="tag">{t}</span>)}{r.memo}
+                      </td>
                     </tr>
                   );
                 })}

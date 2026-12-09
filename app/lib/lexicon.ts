@@ -1,13 +1,14 @@
 // 店名の照合と費目の推定（純粋ロジック。HTTP・React は持ち込まない）。
 // 仕様: docs/tasks/store-lexicon/20261209_0050_spec.md
 //
-// - 店名: 表記ゆれ（完全一致）→ 既知の店名（完全一致）→ ゆるい一致（かな・長音・小さい字・記号の違いを無視）。
-//   既知の店名 = 取引に出てきた店名 + 店名辞書のキー + 表記ゆれの正しい店名。
+// - 店名: 聞き取り名（店名辞書の聞き取り名の列・完全一致）→ 既知の店名（完全一致）→ ゆるい一致（かな・長音・小さい字・記号の違いを無視）。
+//   既知の店名 = 取引に出てきた店名 + 店名辞書のキー + 聞き取り名の付いた店名。
 // - 費目: 店名辞書 → 自分で直した費目（その店の取引の過半数で同じ費目に直していれば）→ 費目ルール。
 // - 見つからない店名には、近い既知の店名を候補として出す（もしかして）。
 import type { Dict } from "@/app/lib/dict";
-import { aliasesFor, categorize } from "@/app/lib/parse";
+import { aliasesFor, categorize, storeTags } from "@/app/lib/parse";
 import type { TxRow } from "@/app/lib/transactions";
+import { splitList } from "@/app/lib/tags";
 
 const SMALL: Record<string, string> = {
   ぁ: "あ", ぃ: "い", ぅ: "う", ぇ: "え", ぉ: "お", っ: "つ", ゃ: "や", ゅ: "ゆ", ょ: "よ", ゎ: "わ", ゕ: "か", ゖ: "け",
@@ -69,11 +70,15 @@ export type Lexicon = {
   match: (raw: string) => StoreMatch;
   // 店名 → 費目（無ければ ""）
   category: (store: string) => string;
+  // 店名 → 既定のタグ（店名辞書のタグ列。無ければ []）
+  tags: (store: string) => string[];
+  // 使われているタグ（取引と店名辞書。多い順）
+  allTags: string[];
   // 既知の店名か（完全一致）
   isKnown: (store: string) => boolean;
   // 近い既知の店名（自分自身は除く）
   suggest: (text: string, limit?: number) => string[];
-  // 表記ゆれ（原文 → 正しい店名）と店名辞書（店名 → 費目）。学習の判定に使う
+  // 聞き取り名（原文 → 店名）と店名辞書（店名 → 費目）。学習の判定に使う
   aliases: Record<string, string>;
   stores: Record<string, string>;
 };
@@ -100,7 +105,9 @@ export function learnedCategories(rows: Pick<TxRow, "store" | "category_override
   return out;
 }
 
-export function makeLexicon(dict: Dict, rows: Pick<TxRow, "store" | "category_override">[], ledger = dict.default_ledger): Lexicon {
+export function makeLexicon(
+  dict: Dict, rows: (Pick<TxRow, "store" | "category_override"> & { tags?: string })[], ledger = dict.default_ledger,
+): Lexicon {
   const aliases = aliasesFor(dict, ledger);
   const stores = { ...dict.shared.stores, ...(dict.byLedger[ledger]?.stores ?? {}) };
   const learned = learnedCategories(rows);
@@ -113,7 +120,7 @@ export function makeLexicon(dict: Dict, rows: Pick<TxRow, "store" | "category_ov
   }
   for (const s of [...Object.keys(stores), ...Object.values(aliases)]) if (s && !count.has(s)) count.set(s, 0);
 
-  // ゆるいキー → 店名（同じキーなら回数の多いほう）。表記ゆれのキーも引けるようにする
+  // ゆるいキー → 店名（同じキーなら回数の多いほう）。聞き取り名のキーも引けるようにする
   const byKey = new Map<string, string>();
   const keyOf = new Map<string, string>();
   const put = (key: string, store: string) => {
@@ -162,5 +169,13 @@ export function makeLexicon(dict: Dict, rows: Pick<TxRow, "store" | "category_ov
     return scored.slice(0, limit).map(([store]) => store);
   };
 
-  return { match, category, isKnown: (s) => count.has(s.trim()), suggest, aliases, stores };
+  const tags = (store: string): string[] => storeTags(dict, store, ledger);
+  const tagCount = new Map<string, number>();
+  for (const r of rows) for (const t of splitList(r.tags)) tagCount.set(t, (tagCount.get(t) ?? 0) + 1);
+  for (const list of [...Object.values(dict.shared.tags ?? {}), ...Object.values(dict.byLedger[ledger]?.tags ?? {})]) {
+    for (const t of list) if (!tagCount.has(t)) tagCount.set(t, 0);
+  }
+  const allTags = [...tagCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")).map(([t]) => t);
+
+  return { match, category, tags, allTags, isKnown: (s) => count.has(s.trim()), suggest, aliases, stores };
 }

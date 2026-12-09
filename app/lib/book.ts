@@ -3,6 +3,7 @@
 
 import type { Dict, DictSet, LedgerInfo } from "@/app/lib/dict";
 import type { ParsedRow } from "@/app/lib/parse";
+import { splitList } from "@/app/lib/tags";
 import { TRANSACTIONS_COLUMNS, monthOfDate, newUid, type TxRow } from "@/app/lib/transactions";
 
 // ブックの識別（Drive の appProperties）。名前を変えても見つけられるようにする。
@@ -10,13 +11,12 @@ export const BOOK_APP_PROPERTY = { key: "kakeivo", value: "book" } as const;
 export const BOOK_DEFAULT_NAME = "kakei-vow 家計簿";
 
 // シート構成のバージョン。列やタブを変えたら上げ、移行処理を用意する。
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 // タブ名と見出し行。先頭が transactions（新規作成時の最初のシート）。
 export const BOOK_TABS = {
   transactions: [...TRANSACTIONS_COLUMNS],
-  stores: ["store", "category"],
-  aliases: ["alias", "canonical"],
+  stores: ["store", "category", "tags", "aliases"],
   category_rules: ["keyword", "category"],
   ledgers: ["id", "name", "voice_book", "inherit_shared"],
   meta: ["key", "value"],
@@ -31,7 +31,6 @@ export function initialTabValues(base: Dict, now: Date = new Date()): Record<Boo
   return {
     transactions: [header("transactions")],
     stores: [header("stores")],
-    aliases: [header("aliases")],
     category_rules: [header("category_rules")],
     ledgers: [
       header("ledgers"),
@@ -62,9 +61,14 @@ export function recordsFromValues(values: string[][]): Record<string, string>[] 
 
 // ブックの辞書タブ → 各自の辞書（既定辞書に重ねる分）。
 export function userDictFromTabs(tabs: Partial<Record<BookTab, string[][]>>): Partial<Dict> {
-  const shared: DictSet = { stores: {}, aliases: {}, rules: [] };
-  for (const r of recordsFromValues(tabs.stores ?? [])) if (r.store && r.category) shared.stores[r.store] = r.category;
-  for (const r of recordsFromValues(tabs.aliases ?? [])) if (r.alias && r.canonical) shared.aliases[r.alias] = r.canonical;
+  const shared: DictSet = { stores: {}, tags: {}, aliases: {}, rules: [] };
+  for (const r of recordsFromValues(tabs.stores ?? [])) {
+    if (!r.store) continue;
+    if (r.category) shared.stores[r.store] = r.category;
+    const tags = splitList(r.tags);
+    if (tags.length) shared.tags[r.store] = tags;
+    for (const a of splitList(r.aliases)) if (a !== r.store) shared.aliases[a] = r.store;
+  }
   for (const r of recordsFromValues(tabs.category_rules ?? [])) if (r.keyword && r.category) shared.rules.push([r.keyword, r.category]);
 
   const ledgers: LedgerInfo[] = recordsFromValues(tabs.ledgers ?? [])
@@ -86,8 +90,8 @@ export function userDictFromTabs(tabs: Partial<Record<BookTab, string[][]>>): Pa
   };
 }
 
-// 解析結果 → transactions の1行。
-export function txRowFromParsed(p: ParsedRow, now: Date = new Date()): TxRow {
+// 解析結果 → transactions の1行。tags は店の既定のタグ（「、」区切り）。
+export function txRowFromParsed(p: ParsedRow, now: Date = new Date(), tags = ""): TxRow {
   const ts = now.toISOString();
   return {
     uid: newUid(now),
@@ -104,6 +108,7 @@ export function txRowFromParsed(p: ParsedRow, now: Date = new Date()): TxRow {
     transcribed_at: "",
     created_at: ts,
     updated_at: ts,
+    tags,
   };
 }
 

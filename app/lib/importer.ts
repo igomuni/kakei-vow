@@ -1,7 +1,9 @@
 // CSV 取り込み（純粋ロジック。HTTP・React は持ち込まない）。
-// 取引・店名辞書・表記ゆれ・費目ルールの CSV を見出しで判定し、ブックの各タブに追記する行へ変換する。
+// 取引・店名辞書・費目ルール（と以前の表記ゆれ）の CSV を見出しで判定し、ブックの各タブに書く行へ変換する。
 
-import { BOOK_TABS, type BookTab } from "@/app/lib/book";
+import { BOOK_TABS } from "@/app/lib/book";
+import { dictRowsFromValues, storeRowsFromAliasValues, type DictRow } from "@/app/lib/dict-tabs";
+import { joinList } from "@/app/lib/tags";
 import { TRANSACTIONS_COLUMNS, isMonthly, monthOfDate, rowMonth, type TxRow } from "@/app/lib/transactions";
 
 // 最小 CSV パーサ（ダブルクォート・改行入りセル・BOM 対応）
@@ -29,13 +31,19 @@ export function parseCSV(text: string): string[][] {
 export type ImportKind = "transactions" | "stores" | "aliases" | "category_rules";
 
 // 見出しから種類を判定する。判定できなければ null。
+// aliases（alias, canonical）は以前の表記ゆれの形。取り込むと店名辞書の聞き取り名になる。
 export function detectKind(header: string[]): ImportKind | null {
   const h = new Set(header.map((s) => s.trim()));
   if (h.has("date") && h.has("amount") && h.has("store")) return "transactions";
   if (h.has("alias") && h.has("canonical")) return "aliases";
   if (h.has("keyword") && h.has("category")) return "category_rules";
-  if (h.has("store") && h.has("category")) return "stores";
+  if (h.has("store") && (h.has("category") || h.has("tags") || h.has("aliases"))) return "stores";
   return null;
+}
+
+// 店名辞書・表記ゆれの CSV → 店名辞書に重ねる行。
+export function storeRowsFromCSV(kind: "stores" | "aliases", values: string[][]): DictRow[] {
+  return kind === "aliases" ? storeRowsFromAliasValues(values) : dictRowsFromValues("stores", values);
 }
 
 // 金額の文字列 → 整数（円）。"JP¥1,234" "-1,234" "¥500" などを許す。数値でなければ NaN。
@@ -61,10 +69,12 @@ export type TxImport = {
 };
 
 // 取引 CSV → TxRow[]。uid が無い行は内容（＋同一内容の出現順）から uid を作るので、
-// 同じ CSV を2回取り込んでも重複しない。費目が空なら resolve（店名→辞書の費目）で付ける。
+// 同じ CSV を2回取り込んでも重複しない。費目が空なら resolve（店名→辞書の費目）で、
+// タグが空なら tagsOf（店名→既定のタグ）で付ける。
 // 古い形（schema_version 1）の CSV も読む: sheet_name が `YYYY/MM` なら計上月、それ以外の名前なら帳簿。
 export function txRowsFromCSV(
   values: string[][], now: Date = new Date(), resolve?: (store: string) => string,
+  tagsOf?: (store: string) => string[],
 ): TxImport {
   const header = values[0].map((s) => s.trim());
   const idx = (c: string) => header.indexOf(c);
@@ -91,6 +101,7 @@ export function txRowsFromCSV(
     }
     if (isMonthly(row)) row.book = sheet && !sm ? sheet : "";
     if (!row.category && resolve) row.category = resolve(row.store);
+    if (!row.tags && tagsOf) row.tags = joinList(tagsOf(row.store));
     row.source ||= "csv";
     row.created_at ||= ts;
     row.updated_at ||= ts;
@@ -105,10 +116,10 @@ export function txRowsFromCSV(
   return { rows, invalid };
 }
 
-// 辞書 CSV → タブの列順の値配列（必須列が空の行は除く）。
-export function dictRowsFromCSV(kind: Exclude<ImportKind, "transactions">, values: string[][]): string[][] {
+// 費目ルールの CSV → タブの列順の値配列（必須列が空の行は除く）。
+export function dictRowsFromCSV(kind: "category_rules", values: string[][]): string[][] {
   const header = values[0].map((s) => s.trim());
-  const cols = [...BOOK_TABS[kind as BookTab]] as string[];
+  const cols = [...BOOK_TABS[kind]] as string[];
   return values
     .slice(1)
     .map((r) => cols.map((c) => String(r[header.indexOf(c)] ?? "").trim()))

@@ -14,6 +14,19 @@ const STORES: [string, string, number, number, number][] = [
   ["はなまる歯科", "医療", 1000, 5000, 0.4],
   ["ゆめみ遊園地", "レジャー", 2000, 9000, 0.4],
   ["そよかぜ書店", "", 500, 3000, 0.8], // 未分類の例
+  ["まるまる通販", "ネット通販", 800, 6000, 1.2], // 中身がいろいろな店の例（取引ごとにタグ）
+];
+
+// 店の既定のタグ（店名辞書のタグ列と同じ）
+const STORE_TAGS: Record<string, string> = {
+  ひまわりベーカリー: "パン",
+  カフェこもれび: "カフェ",
+  ゆめみ遊園地: "おでかけ、子ども",
+  まるまる通販: "通販",
+};
+// 通販の中身の例（メモ, 足すタグ）
+const MAIL_ORDER: [string, string][] = [
+  ["おむつ", "子ども"], ["絵本", "子ども、本"], ["フライパン", "台所"], ["洗剤", ""], ["文庫本", "本"],
 ];
 // 毎月1回の固定費
 const MONTHLY: [string, string, number, number, number][] = [
@@ -49,12 +62,13 @@ export function demoTransactions(opts: { months?: number; perMonth?: number; see
   const stamp = end.toISOString();
   const rows: TxRow[] = [];
   let n = 0;
-  const push = (y: number, m: number, d: number, store: string, category: string, amount: number, memo = "", book = "") => {
+  const push = (y: number, m: number, d: number, store: string, category: string, amount: number, memo = "", book = "", extra = "") => {
     n += 1;
+    const tags = [STORE_TAGS[store], extra].filter(Boolean).join("、");
     rows.push({
       uid: `demo-${String(n).padStart(5, "0")}`, date: `${y}-${pad(m)}-${pad(d)}`, month: `${y}-${pad(m)}`, book,
       amount: String(amount), store, store_raw: store, memo, category, category_override: "", source: "input",
-      transcribed_at: "", created_at: stamp, updated_at: stamp,
+      transcribed_at: "", created_at: stamp, updated_at: stamp, tags,
     });
   };
 
@@ -68,7 +82,10 @@ export function demoTransactions(opts: { months?: number; perMonth?: number; see
     const count = Math.round((perMonth * lastDay) / days);
     for (let i = 0; i < count; i++) {
       const [store, cat, lo, hi] = pick();
-      push(y, m, 1 + Math.floor(r() * lastDay), store, cat, between(lo, hi));
+      if (store === "まるまる通販") {
+        const [memo, extra] = MAIL_ORDER[Math.floor(r() * MAIL_ORDER.length)];
+        push(y, m, 1 + Math.floor(r() * lastDay), store, cat, between(lo, hi), memo, "", extra);
+      } else push(y, m, 1 + Math.floor(r() * lastDay), store, cat, between(lo, hi));
     }
     if (r() < 0.5) push(y, m, 1 + Math.floor(r() * lastDay), "つばめドラッグ", "日用品", -between(200, 800), "返品");
   }
@@ -82,10 +99,20 @@ export function demoTransactions(opts: { months?: number; perMonth?: number; see
 }
 
 // デモ用の各自の辞書（架空）。見出し込みの値で返す。
-export function demoDictTabs(): Record<"stores" | "aliases" | "category_rules", string[][]> {
+export function demoDictTabs(): Record<"stores" | "category_rules", string[][]> {
   return {
-    stores: [["store", "category"], ["そよかぜ書店", "書籍"], ["ほしぞら電力", "水道光熱"], ["こだま通信", "通信"]],
-    aliases: [["alias", "canonical"], ["さくらスーパ", "さくらスーパー"], ["サクラスーパー", "さくらスーパー"], ["一番星", "らーめん一番星"]],
+    stores: [
+      ["store", "category", "tags", "aliases"],
+      ["さくらスーパー", "食料品", "", "さくらスーパ、サクラスーパー"],
+      ["らーめん一番星", "外食", "", "一番星"],
+      ["ひまわりベーカリー", "食料品", "パン", ""],
+      ["カフェこもれび", "外食", "カフェ", ""],
+      ["ゆめみ遊園地", "レジャー", "おでかけ、子ども", ""],
+      ["まるまる通販", "ネット通販", "通販", "まるまる"],
+      ["そよかぜ書店", "書籍", "本", ""],
+      ["ほしぞら電力", "水道光熱", "", ""],
+      ["こだま通信", "通信", "", ""],
+    ],
     category_rules: [["keyword", "category"], ["遊園地", "レジャー"], ["歯科", "医療"]],
   };
 }

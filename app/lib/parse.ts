@@ -80,6 +80,8 @@ export function normalizeStore(data: Dict, value: string, ledger: string): strin
 }
 
 // 店名 → 費目の解決順: 家計簿の店名辞書 → 共有の店名辞書 → learned（自分で直した費目）→ 費目ルール。
+// 費目ルールは、店名に含まれるキーワードのうち、いちばん長いものを使う（同じ長さなら先に書いたもの＝各自の辞書）。
+// 書いた順で決めると「ガス」が「ガスト」に当たるような取り違えが並べ方しだいで起きるため。
 function makeResolver(
   data: Dict, ledger: string, learned?: (store: string) => string | undefined,
 ): (store: string) => string {
@@ -93,13 +95,26 @@ function makeResolver(
     ...(inherit ? data.shared.rules : []),
   ];
   return (store: string): string => {
-    if (store in ledgerStores) return ledgerStores[store];
-    if (store in sharedStores) return sharedStores[store];
+    if (ledgerStores[store]) return ledgerStores[store];
+    if (sharedStores[store]) return sharedStores[store];
     const l = learned?.(store);
     if (l) return l;
-    for (const [kw, cat] of rules) if (store.includes(kw)) return cat;
-    return "";
+    return matchRule(rules, store);
   };
+}
+
+// 費目ルールの照合（いちばん長いキーワード）。当たらなければ ""。
+export function matchRule(rules: [string, string][], store: string): string {
+  let best: [string, string] | null = null;
+  for (const r of rules) if (r[0] && store.includes(r[0]) && (!best || r[0].length > best[0].length)) best = r;
+  return best ? best[1] : "";
+}
+
+// 店名 → 既定のタグ（店名辞書のタグ列）。無ければ []。
+export function storeTags(data: Dict, store: string, ledger: string): string[] {
+  const info = ledgerOf(data, ledger);
+  const inherit = info ? info.inherit_shared : true;
+  return data.byLedger[ledger]?.tags?.[store] ?? (inherit ? data.shared.tags?.[store] : undefined) ?? [];
 }
 
 // 『円』でレコード分割。末尾数字=金額。
