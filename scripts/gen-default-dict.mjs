@@ -41,9 +41,17 @@ function readCSV(file) {
   });
 }
 
+// 店名辞書（任意）: store, category, tags, aliases（tags・aliases は「、」区切り）
+const split = (s) => [...new Set(String(s ?? "").split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean))];
 const stores = {};
-for (const r of readCSV(path.join(DICT, "stores.csv"))) if (r.store && r.category) stores[r.store] = r.category;
+const tags = {};
 const aliases = {};
+for (const r of readCSV(path.join(DICT, "stores.csv"))) {
+  if (!r.store) continue;
+  if (r.category) stores[r.store] = r.category;
+  if (split(r.tags).length) tags[r.store] = split(r.tags);
+  for (const a of split(r.aliases)) aliases[a] = r.store;
+}
 for (const r of readCSV(path.join(DICT, "aliases.csv"))) if (r.alias && r.canonical) aliases[r.alias] = r.canonical;
 const rules = readCSV(path.join(DICT, "category_rules.csv"))
   .filter((r) => r.keyword && r.category)
@@ -55,7 +63,7 @@ const out = {
   ledgers: cfg.ledgers,
   default_ledger: cfg.default_ledger,
   voice: cfg.voice,
-  shared: { stores, aliases, rules },
+  shared: { stores, tags, aliases, rules },
   byLedger: {},
 };
 

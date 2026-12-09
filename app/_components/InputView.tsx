@@ -73,9 +73,9 @@ export default function InputView({ k, slots, categories, lex }: Props) {
   const parse = useCallback((t: string): TxRow[] => {
     const now = new Date();
     const rows = parseText(k.dict, expandRelativeDays(t, now), k.dict.default_ledger).map((p) => {
-      // 表記ゆれ・既知の店名・ゆるい一致で店名を決め、費目は辞書＋自分で直した費目から付け直す
+      // 聞き取り名・既知の店名・ゆるい一致で店名を決め、費目は辞書＋自分で直した費目から付け直す
       const store = lex.match(p.store_raw).store;
-      return txRowFromParsed({ ...p, store, category: store ? lex.category(store) : "" }, now);
+      return txRowFromParsed({ ...p, store, category: store ? lex.category(store) : "" }, now, store ? lex.tags(store).join("、") : "");
     });
     return fillMissingDates(rows, todayISO(now));
   }, [k.dict, lex]);
@@ -342,7 +342,7 @@ export default function InputView({ k, slots, categories, lex }: Props) {
             const alias = items.find((x) => x.tab === "aliases");
             if (!alias) return;
             chat.mapPendingRows((r) => (r.uid !== row.uid && (r.store_raw || r.store) === alias.key
-              ? { ...r, store: row.store, category: row.category, category_override: r.category_override || row.category_override }
+              ? { ...r, store: row.store, category: row.category, category_override: r.category_override || row.category_override, tags: r.tags || row.tags }
               : r));
           }}
           onDelete={async (uid) => {

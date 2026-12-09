@@ -1,6 +1,6 @@
 "use client";
 
-// 一覧の左のペイン: 日付（範囲）・曜日・店名・費目（複数選択）・金額（範囲）で絞り込む。
+// 一覧の左のペイン: 日付（範囲）・曜日・店名・費目（複数選択）・タグ（複数選択・どれか）・金額（範囲）で絞り込む。
 // スマホでは折りたためる（見出しに指定中の条件の数を出す）。
 import { useState, type ReactNode } from "react";
 import { activeCount, EMPTY_FILTER, type TxFilter } from "@/app/lib/filter";
@@ -15,6 +15,8 @@ type Props = {
   bounds: { start: string; end: string } | null; // 選んだ期間の初日と末日（全期間は null）
   categories: string[]; // 選べる費目（期間内に出てくるもの）
   catCounts: Map<string, number>;
+  tags: string[]; // 選べるタグ（期間内に出てくるもの）
+  tagCounts: Map<string, number>;
   slots: Record<string, number>;
   collapsible: boolean;
   lead?: ReactNode; // 畳めるとき、見出しの左に置くもの（一覧／分析の切り替えなど）
@@ -22,7 +24,7 @@ type Props = {
 
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 
-export default function FilterPane({ f, setF, bounds, categories, catCounts, slots, collapsible, lead }: Props) {
+export default function FilterPane({ f, setF, bounds, categories, catCounts, tags, tagCounts, slots, collapsible, lead }: Props) {
   const [open, setOpen] = useState(false);
   const n = activeCount(f);
   const set = (patch: Partial<TxFilter>) => setF({ ...f, ...patch });
@@ -70,6 +72,12 @@ export default function FilterPane({ f, setF, bounds, categories, catCounts, slo
           render={(c) => <CatLabel category={c} slot={c === UNCATEGORIZED ? 0 : slots[c] ?? 0} />}
         />
       </div>
+      {(tags.length > 0 || f.tags.length > 0) && (
+        <div className="filter-sec">
+          <h3>タグ</h3>
+          <MultiSelectCombo label="タグ" options={tags} selected={f.tags} onChange={(t) => set({ tags: t })} counts={tagCounts} />
+        </div>
+      )}
       <div className="filter-sec">
         <h3>金額（円）</h3>
         <div className="range">

@@ -4,10 +4,13 @@ import {
   BOOK_APP_PROPERTY, BOOK_DEFAULT_NAME, BOOK_TAB_NAMES, initialTabValues, type BookTab,
 } from "@/app/lib/book";
 import type { Dict } from "@/app/lib/dict";
-import { dictRowNumber, dictRowValues, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
 import {
-  LEGACY_V1_MARKERS, TRANSACTIONS_COLUMNS, rowNumberOf, rowsFromValues, valuesFromRow, type TxRow,
+  DICT_TABS, dictRowNumber, dictRowValues, mergedStoreValues, storeRowsFromAliasValues, type DictRow, type DictTab,
+} from "@/app/lib/dict-tabs";
+import {
+  LEGACY_V1_MARKERS, TRANSACTIONS_COLUMNS, V2_COLUMNS, rowNumberOf, rowsFromValues, valuesFromRow, type TxRow,
 } from "@/app/lib/transactions";
+import { SCHEMA_VERSION } from "@/app/lib/book";
 
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -108,61 +111,120 @@ export async function ensureBook(token: string, base: Dict): Promise<{ book: Boo
   return { book: await createBook(token, base), created: true };
 }
 
-// transactions タブが古い形（schema_version 1）なら、名前を変えて退避する。退避したタブ名を返す。
-// 中身は消さない。新しい空の transactions は続く ensureTabs が作る。
-async function setAsideLegacyTransactions(
-  token: string, id: string, sheets: { properties: { sheetId: number; title: string } }[],
-): Promise<string | null> {
-  const tx = sheets.find((s) => s.properties.title === "transactions");
-  if (!tx) return null;
-  const r = await call<{ values?: string[][] }>(
-    token, `${SHEETS}/${id}/values/${encodeURIComponent("transactions!1:1")}`);
-  const header = (r.values?.[0] ?? []).map((h) => String(h ?? "").trim());
-  if (!LEGACY_V1_MARKERS.some((c) => header.includes(c))) return null;
-  const have = new Set(sheets.map((s) => s.properties.title));
+type SheetProps = { properties: { sheetId: number; title: string } };
+
+// 退避するタブの名前（例: transactions_旧_20261209。重なれば _2, _3 …）。
+function asideTitle(have: Set<string>, base: string): string {
   const d = new Date();
   const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  let title = `transactions_旧_${stamp}`;
-  for (let i = 2; have.has(title); i++) title = `transactions_旧_${stamp}_${i}`;
-  await call(token, `${SHEETS}/${id}:batchUpdate`, {
-    method: "POST",
-    body: JSON.stringify({
-      requests: [{ updateSheetProperties: { properties: { sheetId: tx.properties.sheetId, title }, fields: "title" } }],
-    }),
-  });
+  let title = `${base}_旧_${stamp}`;
+  for (let i = 2; have.has(title); i++) title = `${base}_旧_${stamp}_${i}`;
   return title;
 }
 
-export type EnsureTabsResult = { made: BookTab[]; setAside: string | null };
+async function renameSheet(token: string, id: string, sheetId: number, title: string): Promise<void> {
+  await call(token, `${SHEETS}/${id}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      requests: [{ updateSheetProperties: { properties: { sheetId, title }, fields: "title" } }],
+    }),
+  });
+}
+
+// 範囲の値を文字列で読む（タブ名は何でもよい）。
+async function readRange(token: string, id: string, range: string): Promise<string[][]> {
+  const r = await call<{ values?: unknown[][] }>(
+    token, `${SHEETS}/${id}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`);
+  return (r.values ?? []).map((row) => row.map((c) => String(c ?? "")));
+}
+
+async function writeRange(token: string, id: string, range: string, values: (string | number)[][]): Promise<void> {
+  await call(token, `${SHEETS}/${id}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {
+    method: "PUT", body: JSON.stringify({ values }),
+  });
+}
+
+// transactions タブが古い形（schema_version 1）なら、名前を変えて退避する。退避したタブ名を返す。
+// 中身は消さない。新しい空の transactions は続く ensureTabs が作る。
+async function setAsideLegacyTransactions(token: string, id: string, sheets: SheetProps[]): Promise<string | null> {
+  const tx = sheets.find((s) => s.properties.title === "transactions");
+  if (!tx) return null;
+  const header = ((await readRange(token, id, "transactions!1:1"))[0] ?? []).map((h) => h.trim());
+  if (!LEGACY_V1_MARKERS.some((c) => header.includes(c))) return null;
+  const title = asideTitle(new Set(sheets.map((s) => s.properties.title)), "transactions");
+  await renameSheet(token, id, tx.properties.sheetId, title);
+  return title;
+}
+
+// schema_version 3 への移行（docs/tasks/store-tags/）。どれも中身は消さない。
+// - transactions の見出しが 2 の形なら、末尾に tags 列の見出しを足す。
+// - stores の見出しに tags・aliases が無ければ足す。
+// - 表記ゆれタブ（aliases）があれば、店名辞書の聞き取り名の列へまとめ、タブは名前を変えて残す。
+// - meta の schema_version を上げる。
+// 退避した表記ゆれタブの名前を返す（無ければ null）。
+async function migrateToV3(token: string, id: string, sheets: SheetProps[]): Promise<string | null> {
+  const txHead = ((await readRange(token, id, "transactions!1:1"))[0] ?? []).map((h) => h.trim());
+  if (!txHead.includes("tags") && V2_COLUMNS.every((c, i) => txHead[i] === c) && !txHead[V2_COLUMNS.length]) {
+    const col = String.fromCharCode(65 + V2_COLUMNS.length);
+    await writeRange(token, id, `transactions!${col}1`, [["tags"]]);
+  }
+
+  const aliasSheet = sheets.find((s) => s.properties.title === "aliases");
+  const stores = await readRange(token, id, "stores");
+  const storeHead = (stores[0] ?? []).map((h) => h.trim());
+  const headerDone = DICT_TABS.stores.cols.every((c) => storeHead.includes(c));
+  let aside: string | null = null;
+  if (aliasSheet || !headerDone) {
+    const incoming = aliasSheet ? storeRowsFromAliasValues(await readRange(token, id, "aliases")) : [];
+    const merged = mergedStoreValues(stores, incoming);
+    await call(token, `${SHEETS}/${id}/values/${encodeURIComponent("stores")}:clear`, { method: "POST", body: "{}" });
+    await writeRange(token, id, "stores!A1", merged.values);
+    if (aliasSheet) {
+      aside = asideTitle(new Set(sheets.map((s) => s.properties.title)), "aliases");
+      await renameSheet(token, id, aliasSheet.properties.sheetId, aside);
+    }
+  }
+
+  const meta = await readRange(token, id, "meta");
+  const mi = meta.findIndex((r) => r[0]?.trim() === "schema_version");
+  if (mi > 0 && Number(meta[mi][1]) < SCHEMA_VERSION) await writeRange(token, id, `meta!B${mi + 1}`, [[String(SCHEMA_VERSION)]]);
+  else if (mi < 0 && meta.length) await appendValues(token, id, "meta", [["schema_version", String(SCHEMA_VERSION)]]);
+  return aside;
+}
+
+export type EnsureTabsResult = { made: BookTab[]; setAside: string | null; aliasesMoved: string | null };
 
 // 足りないタブを見出し（と初期値）付きで作り直す。
 // タブをリネームして退避すると、次の読み込みで空のタブが新しくできる（バックアップ的な使い方）。
 // transactions が古い形なら先に退避する（新しい形で取り込み直してもらう）。
+// そのあと、新しい形（schema_version 3）へ移す。
 export async function ensureTabs(token: string, id: string, base: Dict): Promise<EnsureTabsResult> {
-  const meta = await call<{ sheets?: { properties: { sheetId: number; title: string } }[] }>(
-    token, `${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
-  const setAside = await setAsideLegacyTransactions(token, id, meta.sheets ?? []);
-  const have = new Set((meta.sheets ?? []).map((s) => s.properties.title));
+  const meta = await call<{ sheets?: SheetProps[] }>(token, `${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+  const sheets = meta.sheets ?? [];
+  const setAside = await setAsideLegacyTransactions(token, id, sheets);
+  const have = new Set(sheets.map((s) => s.properties.title));
   if (setAside) have.delete("transactions");
   const missing = BOOK_TAB_NAMES.filter((t) => !have.has(t));
-  if (missing.length === 0) return { made: [], setAside };
-  await call(token, `${SHEETS}/${id}:batchUpdate`, {
-    method: "POST",
-    body: JSON.stringify({
-      requests: missing.map((title) => ({
-        addSheet: { properties: { title, gridProperties: { frozenRowCount: 1 } } },
-      })),
-    }),
-  });
-  const init = initialTabValues(base);
-  await call(token, `${SHEETS}/${id}/values:batchUpdate`, {
-    method: "POST",
-    body: JSON.stringify({
-      valueInputOption: "RAW",
-      data: missing.map((t) => ({ range: `${t}!A1`, values: init[t] })),
-    }),
-  });
-  return { made: missing, setAside };
+  if (missing.length > 0) {
+    await call(token, `${SHEETS}/${id}:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({
+        requests: missing.map((title) => ({
+          addSheet: { properties: { title, gridProperties: { frozenRowCount: 1 } } },
+        })),
+      }),
+    });
+    const init = initialTabValues(base);
+    await call(token, `${SHEETS}/${id}/values:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({
+        valueInputOption: "RAW",
+        data: missing.map((t) => ({ range: `${t}!A1`, values: init[t] })),
+      }),
+    });
+  }
+  const aliasesMoved = await migrateToV3(token, id, sheets.filter((s) => s.properties.title !== "transactions" || !setAside));
+  return { made: missing, setAside, aliasesMoved };
 }
 
 // 指定タブの値をまとめて読む（見出し込み）。
@@ -217,7 +279,7 @@ async function locate(token: string, id: string, uid: string): Promise<number> {
   return n;
 }
 
-const LAST_COL = String.fromCharCode(64 + TRANSACTIONS_COLUMNS.length); // 14列 → N
+const LAST_COL = String.fromCharCode(64 + TRANSACTIONS_COLUMNS.length); // 15列 → O
 
 // 1件を上書きする（uid で行を特定）。
 export async function updateTransaction(token: string, id: string, row: TxRow): Promise<void> {
@@ -227,6 +289,36 @@ export async function updateTransaction(token: string, id: string, row: TxRow): 
     `${SHEETS}/${id}/values/${encodeURIComponent(`transactions!A${n}:${LAST_COL}${n}`)}?valueInputOption=RAW`,
     { method: "PUT", body: JSON.stringify({ values: [valuesFromRow(row)] }) },
   );
+}
+
+// 何件もまとめて上書きする（uid で行を特定。読むのは 1 回だけ）。見つからない行は数えて返す。
+export async function updateTransactions(token: string, id: string, rows: TxRow[]): Promise<{ updated: number; missing: number }> {
+  if (rows.length === 0) return { updated: 0, missing: 0 };
+  const values = (await readTabs(token, id, ["transactions"])).transactions ?? [];
+  const header = values[0] ?? [];
+  if (TRANSACTIONS_COLUMNS.some((c, i) => header[i] !== c)) {
+    throw new Error("transactions タブの見出しが想定と違うため、書き込みを止めました");
+  }
+  const uidCol = header.indexOf("uid");
+  const at = new Map<string, number>();
+  for (let i = 1; i < values.length; i++) at.set(String(values[i]?.[uidCol] ?? ""), i + 1);
+  const data: { range: string; values: (string | number)[][] }[] = [];
+  let missing = 0;
+  for (const r of rows) {
+    const n = at.get(r.uid);
+    if (!n) {
+      missing++;
+      continue;
+    }
+    data.push({ range: `transactions!A${n}:${LAST_COL}${n}`, values: [valuesFromRow(r)] });
+  }
+  for (let i = 0; i < data.length; i += 500) {
+    await call(token, `${SHEETS}/${id}/values:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({ valueInputOption: "RAW", data: data.slice(i, i + 500) }),
+    });
+  }
+  return { updated: data.length, missing };
 }
 
 // 指定タブの n 行目（1 始まり）を行ごと消す。
@@ -253,7 +345,7 @@ export async function deleteTransaction(token: string, id: string, uid: string):
   await deleteRow(token, id, "transactions", n);
 }
 
-// ---- 辞書タブ（店名・表記ゆれ・費目ルール） ----
+// ---- 辞書タブ（店名辞書・費目ルール） ----
 
 // 辞書タブを読み、見出しとキーの行番号を引く（書き込む直前に毎回読む）。
 async function locateDict(token: string, id: string, tab: DictTab, key: string): Promise<{ header: string[]; n: number }> {
@@ -271,7 +363,7 @@ export async function upsertDictRow(token: string, id: string, tab: DictTab, row
     await appendValues(token, id, tab, [dictRowValues(tab, header, row)]);
     return;
   }
-  const last = String.fromCharCode(64 + Math.max(header.length, 2));
+  const last = String.fromCharCode(64 + Math.max(header.length, DICT_TABS[tab].cols.length));
   await call(
     token,
     `${SHEETS}/${id}/values/${encodeURIComponent(`${tab}!A${n}:${last}${n}`)}?valueInputOption=RAW`,
@@ -284,6 +376,17 @@ export async function deleteDictRow(token: string, id: string, tab: DictTab, key
   const { n } = await locateDict(token, id, tab, key);
   if (n < 0) throw new Error("この行はシートに見つかりませんでした（別の端末で消された可能性があります）");
   await deleteRow(token, id, tab, n);
+}
+
+// 店名辞書に行を重ねて書き戻す（無い店は足し、ある店は空の費目を埋め、タグと聞き取り名を足し合わせる）。
+export async function mergeIntoStores(
+  token: string, id: string, incoming: DictRow[],
+): Promise<{ added: number; filled: number; kept: number }> {
+  const current = await readRange(token, id, "stores");
+  const m = mergedStoreValues(current, incoming);
+  await call(token, `${SHEETS}/${id}/values/${encodeURIComponent("stores")}:clear`, { method: "POST", body: "{}" });
+  await writeRange(token, id, "stores!A1", m.values);
+  return { added: m.added, filled: m.filled, kept: m.kept };
 }
 
 // 取り込み元のスプレッドシート（Picker で選ばれたもの）の全タブを、表示どおりの文字列で読む。

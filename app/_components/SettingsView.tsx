@@ -1,9 +1,12 @@
 "use client";
 
 // 設定: アカウントと保存先・表示テーマ・辞書・データの取り込み・このアプリについて。
+import { useMemo, useState } from "react";
 import type { Kakei } from "@/app/_components/useKakei";
+import { makeLexicon } from "@/app/lib/lexicon";
+import { reapplyDictionary } from "@/app/lib/transactions";
 import ImportPanel from "@/app/_components/ImportPanel";
-import { categorize } from "@/app/lib/parse";
+import { categorize, storeTags } from "@/app/lib/parse";
 import { useTheme, type Theme } from "@/app/_components/theme";
 import { IconExternal } from "@/app/_components/Icons";
 
@@ -15,8 +18,11 @@ const THEMES: { id: Theme; label: string }[] = [
 
 export default function SettingsView({ k }: { k: Kakei }) {
   const [theme, setTheme] = useTheme();
-  const storeCount = Object.keys(k.dict.shared.stores).length;
+  const storeCount = k.dictRows("stores").length;
   const aliasCount = Object.keys(k.dict.shared.aliases).length;
+  // 辞書で付け直す: 押したら見込みを出し、もう一度押したら書く
+  const [plan, setPlan] = useState<ReturnType<typeof reapplyDictionary> | null>(null);
+  const lex = useMemo(() => makeLexicon(k.dict, k.rows), [k.dict, k.rows]);
 
   return (
     <section className="view">
@@ -66,9 +72,39 @@ export default function SettingsView({ k }: { k: Kakei }) {
         <div className="pane-head"><h2>辞書</h2></div>
         <div className="settings-row">
           <p className="small muted">
-            店名 <b className="num">{storeCount}</b>・表記ゆれ <b className="num">{aliasCount}</b>・費目ルール <b className="num">{k.dict.shared.rules.length}</b>。
+            店名 <b className="num">{storeCount}</b>・聞き取り名 <b className="num">{aliasCount}</b>・費目ルール <b className="num">{k.dict.shared.rules.length}</b>。
             既定の辞書に、あなたのシートの辞書タブを重ねて使います。シートで直して「読み直す」で反映されます。
           </p>
+        </div>
+        <div className="settings-row">
+          <div className="grow">
+            <div>辞書で付け直す</div>
+            <p className="xs faint">
+              保存済みの取引に、いまの辞書の費目を当て直します。手で直した費目はそのままです。
+              タグが空の取引には、店のタグを付けます。
+            </p>
+            {plan && (
+              <p className="xs" role="status" style={{ marginTop: 4 }}>
+                {plan.rows.length === 0
+                  ? "付け直す取引はありません。"
+                  : `費目が変わる ${plan.categories.toLocaleString()} 件・タグを付ける ${plan.tagged.toLocaleString()} 件（合わせて ${plan.rows.length.toLocaleString()} 件）`}
+              </p>
+            )}
+          </div>
+          {plan && plan.rows.length > 0 ? (
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn btn-sm" onClick={() => setPlan(null)} disabled={k.busy}>やめる</button>
+              <button
+                className="btn btn-primary btn-sm" disabled={k.busy}
+                onClick={() => void k.reapply(plan.rows).then((ok) => ok && setPlan(null))}
+              >付け直す</button>
+            </div>
+          ) : (
+            <button
+              className="btn btn-sm" disabled={k.busy || k.loading || k.rows.length === 0}
+              onClick={() => setPlan(reapplyDictionary(k.rows, lex.category, lex.tags))}
+            >確認する</button>
+          )}
         </div>
       </div>
 
@@ -76,7 +112,7 @@ export default function SettingsView({ k }: { k: Kakei }) {
         <div className="pane-head"><h2>データを取り込む</h2></div>
         <div className="pane-pad">
           {k.signedIn && k.book ? (
-            <ImportPanel book={k.book} getToken={k.freshToken} onDone={() => void k.reloadDict()} notify={k.notify} resolve={(s) => categorize(k.dict, s, k.dict.default_ledger)} />
+            <ImportPanel book={k.book} getToken={k.freshToken} onDone={() => void k.reloadDict()} notify={k.notify} resolve={(s) => categorize(k.dict, s, k.dict.default_ledger)} tagsOf={(s) => storeTags(k.dict, s, k.dict.default_ledger)} />
           ) : (
             <p className="small muted">ログインすると、これまでの家計簿（CSV やスプレッドシート）を自分のシートへ取り込めます。</p>
           )}

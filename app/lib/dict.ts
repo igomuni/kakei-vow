@@ -8,9 +8,10 @@ export type LedgerInfo = {
   inherit_shared: boolean;
 };
 
-// 1つの辞書セット（店名→費目 / 表記ゆれ / キーワード規則）
+// 1つの辞書セット（店名→費目 / 店名→既定のタグ / 聞き取った名前→店名 / キーワード規則）
 export type DictSet = {
   stores: Record<string, string>;
+  tags: Record<string, string[]>;
   aliases: Record<string, string>;
   rules: [string, string][];
 };
@@ -30,7 +31,7 @@ export type Dict = {
   byLedger: Record<string, Partial<DictSet>>; // 各自の辞書（家計簿別）
 };
 
-export const EMPTY_DICT_SET: DictSet = { stores: {}, aliases: {}, rules: [] };
+export const EMPTY_DICT_SET: DictSet = { stores: {}, tags: {}, aliases: {}, rules: [] };
 
 // 既定辞書に各自の辞書を重ねる。user が無ければ既定辞書のみ。
 // user.shared は「各自の共有分」として既定辞書より優先させる。
@@ -43,6 +44,7 @@ export function mergeDict(base: Dict, user?: Partial<Dict>): Dict {
     voice: { ...base.voice, ...(user.voice ?? {}) },
     shared: {
       stores: { ...base.shared.stores, ...us.stores },
+      tags: { ...(base.shared.tags ?? {}), ...(us.tags ?? {}) },
       aliases: { ...base.shared.aliases, ...us.aliases },
       rules: [...(us.rules ?? []), ...base.shared.rules],
     },

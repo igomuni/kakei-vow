@@ -8,14 +8,15 @@ import {
 } from "@/app/_client/google-auth";
 import {
   appendTransactions, deleteDictRow, deleteTransaction, ensureBook, ensureTabs, readTabs, readTransactions, updateTransaction,
-  upsertDictRow, type BookRef,
+  updateTransactions, upsertDictRow, type BookRef,
 } from "@/app/_client/book-api";
 import { userDictFromTabs, type BookTab } from "@/app/lib/book";
 import { defaultDict } from "@/app/lib/default-dict";
 import { demoDictTabs, demoTransactions } from "@/app/lib/demo";
-import { dictRowsFromValues, valuesFromDictRows, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
+import { attachAlias, dictRowsFromValues, valuesFromDictRows, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
 import { mergeDict } from "@/app/lib/dict";
 import type { TxRow } from "@/app/lib/transactions";
+import { joinList, splitList } from "@/app/lib/tags";
 
 export type Mode = "welcome" | "demo" | "google";
 export type Toast = { id: number; kind: "ok" | "error"; text: string };
@@ -66,9 +67,9 @@ export function useKakei() {
   async function loadAll(t: string, b: BookRef): Promise<string> {
     setLoading(true);
     try {
-      const { made, setAside } = await ensureTabs(t, b.id, defaultDict);
+      const { made, setAside, aliasesMoved } = await ensureTabs(t, b.id, defaultDict);
       const [tb, tx] = await Promise.all([
-        readTabs(t, b.id, ["stores", "aliases", "category_rules", "ledgers", "meta"]),
+        readTabs(t, b.id, ["stores", "category_rules", "ledgers", "meta"]),
         readTransactions(t, b.id),
       ]);
       setTabs(tb);
@@ -76,7 +77,10 @@ export function useKakei() {
       if (setAside) {
         return `（取引タブが古い形だったので「${setAside}」に名前を変えて残し、新しい取引タブを作りました。設定の「取り込み」から入れ直してください）`;
       }
-      return made.length ? `（見つからないタブを作り直しました: ${made.join("、")}）` : "";
+      const notes: string[] = [];
+      if (aliasesMoved) notes.push(`表記ゆれを店名辞書の「聞き取り名」にまとめました（元のタブは「${aliasesMoved}」として残しています）`);
+      if (made.length) notes.push(`見つからないタブを作り直しました: ${made.join("、")}`);
+      return notes.length ? `（${notes.join("。")}）` : "";
     } finally {
       setLoading(false);
     }
@@ -169,16 +173,39 @@ export function useKakei() {
       return true;
     });
 
-  // ---- 各自の辞書（店名・表記ゆれ・費目ルール） ----
+  // ---- 各自の辞書（店名辞書・費目ルール） ----
   const dictRows = (tab: DictTab): DictRow[] => dictRowsFromValues(tab, tabs[tab] ?? []);
   const setDictRows = (tab: DictTab, list: DictRow[]) => setTabs((prev) => ({ ...prev, [tab]: valuesFromDictRows(tab, list) }));
 
-  // 追加・編集（oldKey があればその行を置き換える）。
+  // 行をまとめて書く（キーが同じ行は置き換え、無ければ足す）。先に画面へ反映し、失敗したら戻す。
+  async function putDictRows(tab: DictTab, list: DictRow[], before: DictRow[]): Promise<DictRow[]> {
+    let next = before;
+    for (const r of list) next = next.some((x) => x.key === r.key) ? next.map((x) => (x.key === r.key ? r : x)) : [...next, r];
+    setDictRows(tab, next);
+    try {
+      if (mode === "google" && book) {
+        const t = await freshToken();
+        for (const r of list) await upsertDictRow(t, book.id, tab, r, before.some((x) => x.key === r.key) ? r.key : undefined);
+      }
+    } catch (e) {
+      setDictRows(tab, before);
+      throw e;
+    }
+    return next;
+  }
+
+  const clean = (r: DictRow): DictRow => ({
+    key: r.key.trim(), value: r.value.trim(), tags: joinList(splitList(r.tags)), aliases: joinList(splitList(r.aliases)),
+  });
+
+  // 追加・編集（oldKey があればその行を置き換える）。店名辞書は費目が空でもよい（タグや聞き取り名だけの店）。
   const dictUpsert = (tab: DictTab, row: DictRow, oldKey?: string) =>
     run(async () => {
-      if (!row.key.trim() || !row.value.trim()) throw new Error("両方の欄を入れてください");
+      const r = clean(row);
+      if (!r.key) throw new Error(`${tab === "stores" ? "店名" : "キーワード"}を入れてください`);
+      if (tab === "category_rules" && !r.value) throw new Error("費目を入れてください");
+      if (tab === "stores" && !r.value && !r.tags && !r.aliases) throw new Error("費目・タグ・聞き取り名のどれかを入れてください");
       const before = dictRows(tab);
-      const r = { key: row.key.trim(), value: row.value.trim() };
       const target = oldKey ?? r.key;
       const exists = before.some((x) => x.key === target);
       if (oldKey === undefined && before.some((x) => x.key === r.key)) throw new Error(`「${r.key}」はもうあります（行を押して直してください）`);
@@ -189,6 +216,12 @@ export function useKakei() {
       } catch (e) {
         setDictRows(tab, before);
         throw e;
+      }
+      // 聞き取り名は 1 つの店にだけ付ける（ほかの店にあれば外す）
+      if (tab === "stores") {
+        const now = dictRows(tab).map((x) => (x.key === target ? r : x));
+        const others = splitList(r.aliases).flatMap((a) => attachAlias(now, a, r.key)).filter((x) => x.key !== r.key);
+        if (others.length) await putDictRows(tab, others, now);
       }
       notify("ok", oldKey === undefined ? "辞書に追加しました" : "辞書を更新しました");
       return true;
@@ -208,18 +241,44 @@ export function useKakei() {
       return true;
     });
 
-  // 直した内容を辞書に覚える（表記ゆれ: 原文→店名 / 店名辞書: 店名→費目）。同じキーがあれば置き換える。
-  const learn = async (items: { tab: "aliases" | "stores"; key: string; value: string }[]) => {
-    const done: string[] = [];
-    for (const it of items) {
-      const exists = dictRows(it.tab).some((x) => x.key === it.key);
-      const ok = await dictUpsert(it.tab, { key: it.key, value: it.value }, exists ? it.key : undefined);
-      if (!ok) return false;
-      done.push(it.tab === "aliases" ? `表記ゆれ「${it.key}→${it.value}」` : `店名辞書「${it.key}: ${it.value}」`);
-    }
-    if (done.length) notify("ok", `${done.join("・")}を覚えました`);
-    return true;
-  };
+  // 直した内容を辞書に覚える（聞き取り名: 原文→店名 / 費目: 店名→費目）。店名辞書の 1 行にまとめて書く。
+  const learn = (items: { tab: "aliases" | "stores"; key: string; value: string }[]) =>
+    run(async () => {
+      const done: string[] = [];
+      let before = dictRows("stores");
+      for (const it of items) {
+        if (it.tab === "aliases") {
+          before = await putDictRows("stores", attachAlias(before, it.key, it.value), before);
+          done.push(`聞き取り名「${it.key}→${it.value}」`);
+        } else {
+          const cur = before.find((x) => x.key === it.key) ?? { key: it.key, value: "", tags: "", aliases: "" };
+          before = await putDictRows("stores", [{ ...cur, value: it.value }], before);
+          done.push(`店名辞書「${it.key}: ${it.value}」`);
+        }
+      }
+      if (done.length) notify("ok", `${done.join("・")}を覚えました`);
+      return true;
+    });
+
+  // 辞書で付け直す: 費目（辞書の値の列。手で直した費目はそのまま）と、タグが空の行に店の既定のタグ。
+  const reapply = (changed: TxRow[]) =>
+    run(async () => {
+      if (changed.length === 0) return true;
+      const before = rows;
+      const by = new Map(changed.map((r) => [r.uid, r]));
+      setRows((prev) => prev.map((r) => by.get(r.uid) ?? r));
+      try {
+        if (mode === "google" && book) {
+          const { missing } = await updateTransactions(await freshToken(), book.id, changed);
+          if (missing) notify("error", `${missing} 件はシートに見つかりませんでした（読み直してください）`);
+        }
+      } catch (e) {
+        setRows(before);
+        throw e;
+      }
+      notify("ok", `${changed.length} 件を付け直しました${mode === "demo" ? "（デモ・保存はされません）" : ""}`);
+      return true;
+    });
 
   const reloadDict = () =>
     run(async () => {
@@ -230,7 +289,7 @@ export function useKakei() {
   return {
     loginReady, mode, signedIn: mode === "google" && !!book, token, book, dict, rows, busy, loading, toast,
     setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, reloadDict, freshToken,
-    dictRows, dictUpsert, dictRemove, learn,
+    dictRows, dictUpsert, dictRemove, learn, reapply,
   };
 }
 

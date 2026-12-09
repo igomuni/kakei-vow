@@ -1,61 +1,70 @@
 "use client";
 
-// 辞書の一覧・追加・編集・削除（店名辞書・表記ゆれ・費目ルール）。各自のシートの辞書タブを直す。
+// 辞書の一覧・追加・編集・削除（店名辞書・費目ルール）。各自のシートの辞書タブを直す。
+// 店名辞書は 1 店 1 行: 店名・費目・タグ・聞き取り名（音声で崩れた名前）。
 import { useMemo, useState } from "react";
 import { DICT_TABS, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
+import { splitList } from "@/app/lib/tags";
 import type { Kakei } from "@/app/_components/useKakei";
 import { IconSearch } from "@/app/_components/Icons";
 
 type Props = { k: Kakei; tab: DictTab; categories: string[] };
 
+const EMPTY: DictRow = { key: "", value: "", tags: "", aliases: "" };
+
 export default function DictView({ k, tab, categories }: Props) {
   const spec = DICT_TABS[tab];
+  const isStores = tab === "stores";
   const rows = k.dictRows(tab);
   const [query, setQuery] = useState("");
-  const [newKey, setNewKey] = useState("");
-  const [newValue, setNewValue] = useState("");
+  const [add, setAdd] = useState<DictRow>(EMPTY);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<DictRow>({ key: "", value: "" });
+  const [draft, setDraft] = useState<DictRow>(EMPTY);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const valueIsCategory = tab !== "aliases";
 
-  // その行が当たる取引の件数（店名辞書=店名が一致・表記ゆれ=原文が一致・ルール=店名に含む）
+  // その行が当たる取引の件数（店名辞書=店名が一致・ルール=店名に含む）
   const counts = useMemo(() => {
     const out = new Map<string, number>();
     for (const r of rows) {
       let n = 0;
-      for (const t of k.rows) {
-        if (tab === "stores" ? t.store === r.key : tab === "aliases" ? t.store_raw === r.key : t.store.includes(r.key)) n++;
-      }
+      for (const t of k.rows) if (isStores ? t.store === r.key : t.store.includes(r.key)) n++;
       out.set(r.key, n);
     }
     return out;
-  }, [rows, k.rows, tab]);
+  }, [rows, k.rows, isStores]);
 
   const q = query.trim().toLowerCase();
-  const shown = q ? rows.filter((r) => `${r.key} ${r.value}`.toLowerCase().includes(q)) : rows;
+  const shown = q ? rows.filter((r) => `${r.key} ${r.value} ${r.tags ?? ""} ${r.aliases ?? ""}`.toLowerCase().includes(q)) : rows;
   const defaults = tab === "category_rules" ? k.dict.shared.rules.filter(([kw]) => !rows.some((r) => r.key === kw)) : [];
   const canWrite = k.mode === "demo" || k.signedIn;
+  const canAdd = !!add.key.trim() && (isStores ? !!(add.value.trim() || add.tags?.trim() || add.aliases?.trim()) : !!add.value.trim());
 
-  async function add() {
-    const ok = await k.dictUpsert(tab, { key: newKey, value: newValue });
-    if (ok) {
-      setNewKey("");
-      setNewValue("");
-    }
+  async function submitAdd() {
+    if (await k.dictUpsert(tab, add)) setAdd(EMPTY);
   }
 
   async function save(oldKey: string) {
-    const ok = await k.dictUpsert(tab, draft, oldKey);
-    if (ok) setEditing(null);
+    if (await k.dictUpsert(tab, draft, oldKey)) setEditing(null);
   }
 
-  const valueInput = (value: string, onChange: (v: string) => void, autoFocus = false) => (
-    <input
-      className="input" value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}
-      list={valueIsCategory ? "dict-category-options" : undefined} placeholder={spec.heads[1]} aria-label={spec.heads[1]}
-    />
+  // 入力欄（店名辞書は 4 つ・費目ルールは 2 つ）
+  const fields = (r: DictRow, set: (r: DictRow) => void, autoFocus = false) => (
+    <>
+      <input className="input" value={r.key} onChange={(e) => set({ ...r, key: e.target.value })} placeholder={spec.heads[0]} aria-label={spec.heads[0]} />
+      <input
+        className="input" value={r.value} onChange={(e) => set({ ...r, value: e.target.value })} autoFocus={autoFocus}
+        list="dict-category-options" placeholder={spec.heads[1]} aria-label={spec.heads[1]}
+      />
+      {isStores && (
+        <>
+          <input className="input" value={r.tags ?? ""} onChange={(e) => set({ ...r, tags: e.target.value })} placeholder="タグ（、区切り）" aria-label="タグ" />
+          <input className="input" value={r.aliases ?? ""} onChange={(e) => set({ ...r, aliases: e.target.value })} placeholder="聞き取り名（、区切り）" aria-label="聞き取り名" />
+        </>
+      )}
+    </>
   );
+
+  const cols = isStores ? 5 : 3;
 
   return (
     <div className="pane">
@@ -68,22 +77,19 @@ export default function DictView({ k, tab, categories }: Props) {
       </div>
       <p className="xs muted" style={{ padding: "8px 12px 0" }}>{spec.help}</p>
 
-      {valueIsCategory && (
-        <datalist id="dict-category-options">
-          {categories.map((c) => <option key={c} value={c} />)}
-        </datalist>
-      )}
+      <datalist id="dict-category-options">
+        {categories.map((c) => <option key={c} value={c} />)}
+      </datalist>
 
       <form
-        className="dict-add"
+        className={`dict-add${isStores ? " wide" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
-          void add();
+          void submitAdd();
         }}
       >
-        <input className="input" value={newKey} onChange={(e) => setNewKey(e.target.value)} placeholder={spec.heads[0]} aria-label={spec.heads[0]} />
-        {valueInput(newValue, setNewValue)}
-        <button type="submit" className="btn btn-primary" disabled={k.busy || !canWrite || !newKey.trim() || !newValue.trim()}>追加</button>
+        {fields(add, setAdd)}
+        <button type="submit" className="btn btn-primary" disabled={k.busy || !canWrite || !canAdd}>追加</button>
       </form>
 
       {shown.length === 0 ? (
@@ -91,13 +97,17 @@ export default function DictView({ k, tab, categories }: Props) {
       ) : (
         <table className="table">
           <thead>
-            <tr><th>{spec.heads[0]}</th><th>{spec.heads[1]}</th><th className="r">取引</th></tr>
+            <tr>
+              <th>{spec.heads[0]}</th><th>{spec.heads[1]}</th>
+              {isStores && <><th>タグ</th><th className="only-wide">聞き取り名</th></>}
+              <th className="r">取引</th>
+            </tr>
           </thead>
           <tbody>
             {shown.map((r) =>
               editing === r.key ? (
                 <tr key={r.key} aria-selected="true">
-                  <td colSpan={3}>
+                  <td colSpan={cols}>
                     <form
                       className="stack"
                       onSubmit={(e) => {
@@ -105,10 +115,7 @@ export default function DictView({ k, tab, categories }: Props) {
                         void save(r.key);
                       }}
                     >
-                      <div className="dict-edit">
-                        <input className="input" value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} aria-label={spec.heads[0]} />
-                        {valueInput(draft.value, (v) => setDraft({ ...draft, value: v }), true)}
-                      </div>
+                      <div className={`dict-edit${isStores ? " wide" : ""}`}>{fields(draft, setDraft, true)}</div>
                       <div className="row">
                         {confirm === r.key ? (
                           <button type="button" className="btn btn-danger btn-sm" disabled={k.busy} onClick={() => void k.dictRemove(tab, r.key).then((ok) => ok && setEditing(null))}>本当に削除</button>
@@ -128,12 +135,18 @@ export default function DictView({ k, tab, categories }: Props) {
                   onClick={() => {
                     if (!canWrite) return;
                     setEditing(r.key);
-                    setDraft(r);
+                    setDraft({ ...EMPTY, ...r });
                     setConfirm(null);
                   }}
                 >
                   <td>{r.key}</td>
-                  <td className="muted">{r.value}</td>
+                  <td className="muted">{r.value || <span className="faint">（なし）</span>}</td>
+                  {isStores && (
+                    <>
+                      <td>{splitList(r.tags).map((t) => <span key={t} className="tag">{t}</span>)}</td>
+                      <td className="xs faint only-wide">{splitList(r.aliases).join("、")}</td>
+                    </>
+                  )}
                   <td className="r num faint">{counts.get(r.key) ?? 0}</td>
                 </tr>
               ),
@@ -155,7 +168,7 @@ export default function DictView({ k, tab, categories }: Props) {
         </details>
       )}
       <p className="xs faint" style={{ padding: "8px 12px 10px" }}>
-        辞書を直すと、これから入力する取引に効きます（保存済みの取引の費目は変わりません）。
+        辞書を直すと、これから入力する取引に効きます。保存済みの取引には、設定の「辞書で付け直す」で当て直せます。
       </p>
     </div>
   );
