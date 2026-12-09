@@ -47,9 +47,10 @@ type Props = {
   getToken: () => Promise<string>;
   onDone: () => void; // 取り込んだら読み直す
   notify: (kind: "ok" | "error", text: string) => void;
+  resolve: (store: string) => string; // 店名 → 辞書の費目（費目が空の行に付ける）
 };
 
-export default function ImportPanel({ book, getToken, onDone, notify }: Props) {
+export default function ImportPanel({ book, getToken, onDone, notify, resolve }: Props) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [busy, setBusy] = useState(false);
   const [sheetUrl, setSheetUrl] = useState("");
@@ -76,7 +77,7 @@ export default function ImportPanel({ book, getToken, onDone, notify }: Props) {
           continue;
         }
         if (kind === "transactions") {
-          const { rows, invalid } = txRowsFromCSV(values);
+          const { rows, invalid } = txRowsFromCSV(values, new Date(), resolve);
           const tx = withoutExisting(rows, existing(kind), (r) => r.uid);
           out.push({ file: name, kind, tx, dict: [], read: values.length - 1, invalid, duplicates: rows.length - tx.length });
         } else {

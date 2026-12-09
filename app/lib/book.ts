@@ -3,14 +3,14 @@
 
 import type { Dict, DictSet, LedgerInfo } from "@/app/lib/dict";
 import type { ParsedRow } from "@/app/lib/parse";
-import { TRANSACTIONS_COLUMNS, newUid, type TxRow } from "@/app/lib/transactions";
+import { TRANSACTIONS_COLUMNS, monthOfDate, newUid, type TxRow } from "@/app/lib/transactions";
 
 // ブックの識別（Drive の appProperties）。名前を変えても見つけられるようにする。
 export const BOOK_APP_PROPERTY = { key: "kakeivo", value: "book" } as const;
 export const BOOK_DEFAULT_NAME = "kakei-vow 家計簿";
 
 // シート構成のバージョン。列やタブを変えたら上げ、移行処理を用意する。
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 // タブ名と見出し行。先頭が transactions（新規作成時の最初のシート）。
 export const BOOK_TABS = {
@@ -89,21 +89,19 @@ export function userDictFromTabs(tabs: Partial<Record<BookTab, string[][]>>): Pa
 // 解析結果 → transactions の1行。
 export function txRowFromParsed(p: ParsedRow, now: Date = new Date()): TxRow {
   const ts = now.toISOString();
-  const [y, m] = p.date ? p.date.split("-") : ["", ""];
   return {
     uid: newUid(now),
-    ledger: p.ledger,
     date: p.date,
+    month: monthOfDate(p.date),
+    book: p.book === "月次" ? "" : p.book,
+    amount: String(p.amount),
     store: p.store,
     store_raw: p.store_raw,
-    amount: String(p.amount),
+    memo: "",
     category: p.category,
     category_override: "",
-    book: p.book,
-    period: y && m ? `${y}-${m}` : "",
-    memo: "",
-    sheet_name: y && m ? `${y}/${m}` : "",
-    source: "web",
+    source: "input",
+    transcribed_at: "",
     created_at: ts,
     updated_at: ts,
   };
@@ -118,7 +116,6 @@ export function fillMissingDates(rows: TxRow[], fallback: string): TxRow[] {
       last = r.date;
       return r;
     }
-    const [y, m] = last.split("-");
-    return { ...r, date: last, period: `${y}-${m}`, sheet_name: `${y}/${m}` };
+    return { ...r, date: last, month: monthOfDate(last) };
   });
 }

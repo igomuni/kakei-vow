@@ -6,7 +6,7 @@ import {
 import type { Dict } from "@/app/lib/dict";
 import { dictRowNumber, dictRowValues, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
 import {
-  TRANSACTIONS_COLUMNS, rowNumberOf, rowsFromValues, valuesFromRow, type TxRow,
+  LEGACY_V1_MARKERS, TRANSACTIONS_COLUMNS, rowNumberOf, rowsFromValues, valuesFromRow, type TxRow,
 } from "@/app/lib/transactions";
 
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
@@ -108,14 +108,44 @@ export async function ensureBook(token: string, base: Dict): Promise<{ book: Boo
   return { book: await createBook(token, base), created: true };
 }
 
-// 足りないタブを見出し（と初期値）付きで作り直す。作ったタブ名を返す。
+// transactions タブが古い形（schema_version 1）なら、名前を変えて退避する。退避したタブ名を返す。
+// 中身は消さない。新しい空の transactions は続く ensureTabs が作る。
+async function setAsideLegacyTransactions(
+  token: string, id: string, sheets: { properties: { sheetId: number; title: string } }[],
+): Promise<string | null> {
+  const tx = sheets.find((s) => s.properties.title === "transactions");
+  if (!tx) return null;
+  const r = await call<{ values?: string[][] }>(
+    token, `${SHEETS}/${id}/values/${encodeURIComponent("transactions!1:1")}`);
+  const header = (r.values?.[0] ?? []).map((h) => String(h ?? "").trim());
+  if (!LEGACY_V1_MARKERS.some((c) => header.includes(c))) return null;
+  const have = new Set(sheets.map((s) => s.properties.title));
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  let title = `transactions_旧_${stamp}`;
+  for (let i = 2; have.has(title); i++) title = `transactions_旧_${stamp}_${i}`;
+  await call(token, `${SHEETS}/${id}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      requests: [{ updateSheetProperties: { properties: { sheetId: tx.properties.sheetId, title }, fields: "title" } }],
+    }),
+  });
+  return title;
+}
+
+export type EnsureTabsResult = { made: BookTab[]; setAside: string | null };
+
+// 足りないタブを見出し（と初期値）付きで作り直す。
 // タブをリネームして退避すると、次の読み込みで空のタブが新しくできる（バックアップ的な使い方）。
-export async function ensureTabs(token: string, id: string, base: Dict): Promise<BookTab[]> {
-  const meta = await call<{ sheets?: { properties: { title: string } }[] }>(
-    token, `${SHEETS}/${id}?fields=sheets.properties.title`);
+// transactions が古い形なら先に退避する（新しい形で取り込み直してもらう）。
+export async function ensureTabs(token: string, id: string, base: Dict): Promise<EnsureTabsResult> {
+  const meta = await call<{ sheets?: { properties: { sheetId: number; title: string } }[] }>(
+    token, `${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+  const setAside = await setAsideLegacyTransactions(token, id, meta.sheets ?? []);
   const have = new Set((meta.sheets ?? []).map((s) => s.properties.title));
+  if (setAside) have.delete("transactions");
   const missing = BOOK_TAB_NAMES.filter((t) => !have.has(t));
-  if (missing.length === 0) return [];
+  if (missing.length === 0) return { made: [], setAside };
   await call(token, `${SHEETS}/${id}:batchUpdate`, {
     method: "POST",
     body: JSON.stringify({
@@ -132,7 +162,7 @@ export async function ensureTabs(token: string, id: string, base: Dict): Promise
       data: missing.map((t) => ({ range: `${t}!A1`, values: init[t] })),
     }),
   });
-  return missing;
+  return { made: missing, setAside };
 }
 
 // 指定タブの値をまとめて読む（見出し込み）。
@@ -187,7 +217,7 @@ async function locate(token: string, id: string, uid: string): Promise<number> {
   return n;
 }
 
-const LAST_COL = String.fromCharCode(64 + TRANSACTIONS_COLUMNS.length); // 15列 → O
+const LAST_COL = String.fromCharCode(64 + TRANSACTIONS_COLUMNS.length); // 14列 → N
 
 // 1件を上書きする（uid で行を特定）。
 export async function updateTransaction(token: string, id: string, row: TxRow): Promise<void> {

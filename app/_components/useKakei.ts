@@ -66,13 +66,16 @@ export function useKakei() {
   async function loadAll(t: string, b: BookRef): Promise<string> {
     setLoading(true);
     try {
-      const made = await ensureTabs(t, b.id, defaultDict);
+      const { made, setAside } = await ensureTabs(t, b.id, defaultDict);
       const [tb, tx] = await Promise.all([
         readTabs(t, b.id, ["stores", "aliases", "category_rules", "ledgers", "meta"]),
         readTransactions(t, b.id),
       ]);
       setTabs(tb);
       setRows(tx.reverse());
+      if (setAside) {
+        return `（取引タブが古い形だったので「${setAside}」に名前を変えて残し、新しい取引タブを作りました。設定の「取り込み」から入れ直してください）`;
+      }
       return made.length ? `（見つからないタブを作り直しました: ${made.join("、")}）` : "";
     } finally {
       setLoading(false);

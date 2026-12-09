@@ -3,18 +3,23 @@
 //   docs/tasks/multi-user-app/20261208_1100_spec.md（旧版の確定スキーマを踏襲）
 // 列順を変えるときはシートの meta.schema_version を上げ、移行処理を用意すること。
 
+//   仕様: docs/tasks/tx-schema-v2/（schema_version 2）
 export const TRANSACTIONS_COLUMNS = [
-  "uid", "ledger", "date", "store", "store_raw", "amount",
-  "category", "category_override", "book", "period", "memo",
-  "sheet_name", "source", "created_at", "updated_at",
+  "uid", "date", "month", "book", "amount", "store", "store_raw", "memo",
+  "category", "category_override", "source", "transcribed_at", "created_at", "updated_at",
 ] as const;
+
+// schema_version 1 の見出し（古い形のタブを見分けて退避するため）。
+export const LEGACY_V1_MARKERS = ["sheet_name", "period", "ledger"] as const;
+
+// 取引がどこから入ったか（source 列の値）。
+export type TxSource = "numbers" | "input" | "form" | "csv";
 
 export type TxColumn = (typeof TRANSACTIONS_COLUMNS)[number];
 
-// 人が編集してよい列（schema-final §4 ＋ sheet_name=出自シート名・後から整理可）。
-// それ以外は読み取り専用。
+// 人が編集してよい列。それ以外は読み取り専用。
 export const EDITABLE_COLUMNS: ReadonlySet<TxColumn> = new Set<TxColumn>([
-  "date", "store", "amount", "category_override", "book", "period", "memo", "sheet_name",
+  "date", "month", "book", "amount", "store", "memo", "category_override", "transcribed_at",
 ]);
 
 export function isEditable(col: TxColumn): boolean {
@@ -24,7 +29,7 @@ export function isEditable(col: TxColumn): boolean {
 // シート1行を列名→値の辞書で表す（値は文字列。amount も保持時は文字列でよい）。
 export type TxRow = Record<TxColumn, string>;
 
-// Web 追加行の安定ID。例: web-20260614T1906-a3f9
+// 新しい行のID。例: web-20260614T1906-a3f9（形式に意味は持たせない。出自は source で見る）
 export function newUid(now: Date = new Date()): string {
   const ts = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z").slice(0, 15);
   const rand = Math.random().toString(36).slice(2, 6);
@@ -53,35 +58,22 @@ export function rowsFromValues(values: string[][]): TxRow[] {
     });
 }
 
-// 空 sheet_name の表示ラベル（/sheet のコンボボックス・束ね用）。
-export const UNSET_SHEET_LABEL = "（シート未設定）";
-
-// sheet_name の表示ラベル。空なら未設定ラベル。
-export function sheetUnitLabel(row: Pick<TxRow, "sheet_name">): string {
-  return (row.sheet_name ?? "").trim() || UNSET_SHEET_LABEL;
+// "YYYY-MM-DD" の年月 "YYYY-MM"（読めなければ ""）。
+export function monthOfDate(date: string): string {
+  return /^\d{4}-\d{2}/.test(date ?? "") ? date.slice(0, 7) : "";
 }
 
-// sheet_name の並び替え（自然順）。
-// 月次 `YYYY/MM` は年→月の数値比較（`2020/01` < `2020/10`）。
-// 月次以外（特殊帳簿名・取り込みTS 等）は文字列比較で後ろへ、空（未設定）は最後。
-const MONTHLY_RE = /^(\d{4})\/(\d{1,2})$/;
+// 行の計上月（どの月の家計に数えるか）。month が無ければ日付の年月。
+export function rowMonth(row: Pick<TxRow, "month" | "date">): string {
+  const m = (row.month ?? "").trim();
+  return /^\d{4}-\d{2}$/.test(m) ? m : monthOfDate(row.date);
+}
 
-export function compareSheetName(a: string, b: string): number {
-  const sa = (a ?? "").trim();
-  const sb = (b ?? "").trim();
-  if (sa === sb) return 0;
-  if (sa === "") return 1; // 空（未設定）は末尾
-  if (sb === "") return -1;
-  const ma = MONTHLY_RE.exec(sa);
-  const mb = MONTHLY_RE.exec(sb);
-  if (ma && mb) {
-    const ya = Number(ma[1]), yb = Number(mb[1]);
-    if (ya !== yb) return ya - yb;
-    return Number(ma[2]) - Number(mb[2]);
-  }
-  if (ma) return -1; // 月次を特殊帳簿より前に
-  if (mb) return 1;
-  return sa.localeCompare(sb);
+// 月次の行か（book が空）。特殊帳簿（里帰り・引越 など）は月の合計に入れない。
+// schema_version 1 の既定値「月次」も月次として扱う。
+export function isMonthly(row: Pick<TxRow, "book">): boolean {
+  const b = (row.book ?? "").trim();
+  return b === "" || b === "月次";
 }
 
 // TxRow → 確定列順の値配列（Sheets values.update 用）。
@@ -99,22 +91,19 @@ export function valuesFromRow(row: TxRow): (string | number)[] {
 }
 
 // 編集できる値（画面のフォーム）。
-export type TxPatch = Partial<Pick<TxRow, "date" | "store" | "amount" | "category_override" | "memo">>;
+export type TxPatch = Partial<Pick<TxRow, "date" | "month" | "store" | "amount" | "category_override" | "memo">>;
 
 // 行に編集を当てる。
-// - 日付を変えたら、period / sheet_name が旧日付から作られた値だったときだけ追従させる。
+// - 日付を変えたら、計上月が旧日付の年月のままだったときだけ新しい日付の年月に追従させる
+//   （人が計上月を変えていれば動かさない）。計上月を同時に指定したらそちらを使う。
 // - 店名を変えたら、辞書の費目（category）を引き直す（resolve が渡されたとき）。
 // - updated_at を更新する。
 export function applyPatch(
   row: TxRow, patch: TxPatch, now: Date = new Date(), resolve?: (store: string) => string,
 ): TxRow {
   const next: TxRow = { ...row, ...patch, updated_at: now.toISOString() };
-  if (patch.date !== undefined && patch.date !== row.date) {
-    const [oy, om] = row.date.split("-");
-    const [ny, nm] = patch.date.split("-");
-    const derived = !!(ny && nm);
-    if (!row.period || row.period === `${oy}-${om}`) next.period = derived ? `${ny}-${nm}` : "";
-    if (!row.sheet_name || row.sheet_name === `${oy}/${om}`) next.sheet_name = derived ? `${ny}/${nm}` : "";
+  if (patch.date !== undefined && patch.date !== row.date && patch.month === undefined) {
+    if (!row.month || row.month === monthOfDate(row.date)) next.month = monthOfDate(patch.date);
   }
   if (patch.store !== undefined && patch.store !== row.store && resolve) next.category = resolve(patch.store);
   if (patch.amount !== undefined) next.amount = String(patch.amount).replace(/[,¥円\s]/g, "");

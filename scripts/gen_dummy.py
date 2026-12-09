@@ -14,9 +14,8 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 
 COLUMNS = [
-    "uid", "ledger", "date", "store", "store_raw", "amount",
-    "category", "category_override", "book", "period", "memo",
-    "sheet_name", "source", "created_at", "updated_at",
+    "uid", "date", "month", "book", "amount", "store", "store_raw", "memo",
+    "category", "category_override", "source", "transcribed_at", "created_at", "updated_at",
 ]
 
 # 架空の店名 → (費目, 金額の下限, 上限)
@@ -59,11 +58,14 @@ def main() -> None:
             store = rng.choice(list(STORES))
             cat, lo, hi = STORES[store]
             d = first + timedelta(days=rng.randrange(days))
+            # ときどき前月末のレシートを今月に入れる（計上月は今月のまま）
+            if rng.random() < 0.05:
+                d = first - timedelta(days=rng.randrange(1, 6))
             n += 1
             w.writerow([
-                f"dummy-{n:05d}", "main", d.isoformat(), store, store,
-                rng.randrange(lo, hi + 1, 10), cat, "", "月次",
-                f"{y:04d}-{m:02d}", "", f"{y:04d}/{m:02d}", "dummy", now, now,
+                f"dummy-{n:05d}", d.isoformat(), f"{y:04d}-{m:02d}", "",
+                rng.randrange(lo, hi + 1, 10), store, "", "",
+                cat, "", "csv", "", now, now,
             ])
 
 

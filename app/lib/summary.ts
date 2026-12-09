@@ -1,5 +1,5 @@
 // 取引の集計（月・日・費目）。純粋ロジック。表示の整形もここに置く。
-import { effectiveCategory, type TxRow } from "@/app/lib/transactions";
+import { effectiveCategory, rowMonth, type TxRow } from "@/app/lib/transactions";
 
 export const UNCATEGORIZED = "未分類";
 
@@ -31,8 +31,9 @@ export function todayISO(now: Date = new Date()): string {
   return `${currentMonth(now)}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+// 計上月で数える（前月の日付のレシートを今月に入れた行は今月）。
 export function rowsInMonth(rows: TxRow[], month: string): TxRow[] {
-  return rows.filter((r) => monthOf(r.date) === month);
+  return rows.filter((r) => rowMonth(r) === month);
 }
 
 export function sum(rows: TxRow[]): number {
@@ -80,7 +81,7 @@ export function monthTotals(rows: TxRow[], end: string, n: number): MonthTotal[]
     map.set(m, { month: m, total: 0, count: 0 });
   }
   for (const r of rows) {
-    const t = map.get(monthOf(r.date));
+    const t = map.get(rowMonth(r));
     if (t) {
       t.total += amountOf(r);
       t.count += 1;
@@ -89,7 +90,7 @@ export function monthTotals(rows: TxRow[], end: string, n: number): MonthTotal[]
   return [...map.values()];
 }
 
-// 日別合計（1日〜月末）。
+// 日別合計（1日〜月末）。日の棒なので実際の日付で数える。
 export function dailyTotals(rows: TxRow[], month: string): number[] {
   const [y, m] = month.split("-").map(Number);
   const out = new Array<number>(new Date(y, m, 0).getDate()).fill(0);
@@ -103,7 +104,7 @@ export function dailyTotals(rows: TxRow[], month: string): number[] {
 
 // 取引のある月（新しい順）。
 export function monthsWithData(rows: TxRow[]): string[] {
-  return [...new Set(rows.map((r) => monthOf(r.date)).filter(Boolean))].sort().reverse();
+  return [...new Set(rows.map(rowMonth).filter(Boolean))].sort().reverse();
 }
 
 // 全期間の金額順で費目に色枠を割り当てる（色は順位でなく費目に付く: 月を変えても同じ色）。

@@ -10,6 +10,7 @@ import InputView from "@/app/_components/InputView";
 import ListView from "@/app/_components/ListView";
 import MonthStrip from "@/app/_components/MonthStrip";
 import { inPeriod } from "@/app/lib/period";
+import { isMonthly, rowMonth } from "@/app/lib/transactions";
 import SettingsView from "@/app/_components/SettingsView";
 import Welcome from "@/app/_components/Welcome";
 
@@ -27,7 +28,18 @@ const viewFromHash = (): View => {
 };
 
 export default function AppShell() {
-  const k = useKakei();
+  const k0 = useKakei();
+  // 帳簿: 空＝月次（ふだんの家計）。特殊帳簿（里帰り・引越 など）は選んだときだけ一覧・分析に出す。
+  const [book, setBook] = useState("");
+  const books = useMemo(
+    () => [...new Set(k0.rows.filter((r) => !isMonthly(r)).map((r) => r.book.trim()))].sort(),
+    [k0.rows],
+  );
+  const bookRows = useMemo(
+    () => k0.rows.filter((r) => (book === "" ? isMonthly(r) : r.book.trim() === book)),
+    [k0.rows, book],
+  );
+  const k = useMemo(() => ({ ...k0, rows: bookRows }), [k0, bookRows]);
   const [view, setView] = useState<View>("input");
   const [month, setMonth] = useState(currentMonth());
   const [monthPinned, setMonthPinned] = useState(false);
@@ -57,10 +69,10 @@ export default function AppShell() {
 
   // トーストは数秒で消す
   useEffect(() => {
-    if (!k.toast) return;
-    const t = setTimeout(() => k.setToast(null), k.toast.kind === "error" ? 6000 : 2600);
+    if (!k0.toast) return;
+    const t = setTimeout(() => k0.setToast(null), k0.toast.kind === "error" ? 6000 : 2600);
     return () => clearTimeout(t);
-  }, [k.toast, k]);
+  }, [k0.toast, k0]);
 
   const months = useMemo(() => monthsWithData(k.rows), [k.rows]);
   const now = currentMonth();
@@ -75,7 +87,7 @@ export default function AppShell() {
   const monthCounts = useMemo(() => {
     const c = new Map<string, number>();
     for (const r of k.rows) {
-      const m = r.date.slice(0, 7);
+      const m = rowMonth(r);
       c.set(m, (c.get(m) ?? 0) + 1);
     }
     return c;
@@ -91,15 +103,15 @@ export default function AppShell() {
     setMonthPinned(true);
   };
 
-  const slots = useMemo(() => categorySlots(k.rows), [k.rows]);
+  const slots = useMemo(() => categorySlots(k0.rows), [k0.rows]);
   const categories = useMemo(
     () => categoryOptions(
       Object.keys(slots),
       k.dict.shared.rules.map(([, c]) => c),
       Object.values(k.dict.shared.stores),
-      k.rows.map(categoryOf).filter((c) => c !== UNCATEGORIZED),
+      k0.rows.map(categoryOf).filter((c) => c !== UNCATEGORIZED),
     ),
-    [slots, k.dict, k.rows],
+    [slots, k0.dict, k0.rows],
   );
   const { dict } = k;
   const resolve = useCallback((store: string) => categorize(dict, store, dict.default_ledger), [dict]);
@@ -107,7 +119,7 @@ export default function AppShell() {
   const toast = k.toast && <div className={`toast ${k.toast.kind}`} role={k.toast.kind === "error" ? "alert" : "status"} key={k.toast.id}>{k.toast.text}</div>;
 
   if (k.mode === "welcome") {
-    return <>{<Welcome k={k} />}{toast}</>;
+    return <>{<Welcome k={k0} />}{toast}</>;
   }
 
   return (
@@ -117,6 +129,12 @@ export default function AppShell() {
           <h1>家計簿</h1>
           {k.mode === "demo" && <span className="badge" title="ダミーデータ・保存されません">デモ</span>}
           <span className="grow" />
+          {view === "list" && books.length > 0 && (
+            <select className="select book-select" aria-label="帳簿" value={book} onChange={(e) => setBook(e.target.value)}>
+              <option value="">月次</option>
+              {books.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          )}
           {k.signedIn && k.book && <a className="xs muted" href={k.book.url} target="_blank" rel="noreferrer">シートを開く</a>}
         </div>
         <nav className="tabs" role="tablist" aria-label="画面">
@@ -128,11 +146,11 @@ export default function AppShell() {
       </header>
 
       <main className={`main${view === "list" || view === "input" ? " wide" : ""}`}>
-        {view === "input" && <InputView k={k} slots={slots} categories={categories} resolve={resolve} />}
+        {view === "input" && <InputView k={k0} slots={slots} categories={categories} resolve={resolve} />}
         {view === "list" && (
-          <ListView k={k} month={month} months={monthOptions} setMonth={pickMonth} slots={slots} categories={categories} resolve={resolve} />
+          <ListView k={k} month={month} months={monthOptions} setMonth={pickMonth} slots={slots} categories={categories} resolve={resolve} book={book} />
         )}
-        {view === "settings" && <SettingsView k={k} />}
+        {view === "settings" && <SettingsView k={k0} />}
       </main>
       {toast}
     </>
