@@ -208,7 +208,7 @@ export default function TxForm({ row, book, categories, lex, busy, autoFocus, on
         {!isNew && (
           <p className="meta-line">
             {base.store_raw && base.store_raw !== base.store ? `音声の原文: ${base.store_raw}・` : ""}
-            {base.book ? `帳簿: ${base.book}・` : ""}
+            {base.book ? `ブック: ${base.book}・` : ""}
             {base.source ? `出自: ${SOURCE_LABEL[base.source] ?? base.source}・` : ""}
             {base.transcribed_at ? `Numbers 転記済み・` : ""}uid: {base.uid}
           </p>
