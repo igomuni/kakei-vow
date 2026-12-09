@@ -58,7 +58,7 @@ function ledgerOf(data: Dict, id: string): LedgerInfo | undefined {
   return data.ledgers.find((l) => l.id === id);
 }
 
-function aliasMap(data: Dict, ledger: string): Record<string, string> {
+export function aliasesFor(data: Dict, ledger: string): Record<string, string> {
   const info = ledgerOf(data, ledger);
   const inherit = info ? info.inherit_shared : true;
   const own = data.byLedger[ledger]?.aliases ?? {};
@@ -76,10 +76,13 @@ export function normalizeStoreRaw(rest: string): string {
 // 音声/Web入力の解析、および既存 store の再正規化（source=web の一括更新）で共通利用する。
 export function normalizeStore(data: Dict, value: string, ledger: string): string {
   const s = normalizeStoreRaw(value);
-  return aliasMap(data, ledger)[s] ?? s;
+  return aliasesFor(data, ledger)[s] ?? s;
 }
 
-function makeResolver(data: Dict, ledger: string): (store: string) => string {
+// 店名 → 費目の解決順: 家計簿の店名辞書 → 共有の店名辞書 → learned（自分で直した費目）→ 費目ルール。
+function makeResolver(
+  data: Dict, ledger: string, learned?: (store: string) => string | undefined,
+): (store: string) => string {
   const info = ledgerOf(data, ledger);
   const inherit = info ? info.inherit_shared : true;
   const own = data.byLedger[ledger] ?? {};
@@ -92,6 +95,8 @@ function makeResolver(data: Dict, ledger: string): (store: string) => string {
   return (store: string): string => {
     if (store in ledgerStores) return ledgerStores[store];
     if (store in sharedStores) return sharedStores[store];
+    const l = learned?.(store);
+    if (l) return l;
     for (const [kw, cat] of rules) if (store.includes(kw)) return cat;
     return "";
   };
@@ -114,15 +119,17 @@ function splitRecords(text: string, delim: string): { head: string; amount: numb
 }
 
 // 店名（正規化済み）→ 費目。辞書に無ければ ""。編集画面で店名を直したときにも使う。
-export function categorize(data: Dict, store: string, ledger: string): string {
-  return makeResolver(data, ledger)(store);
+export function categorize(
+  data: Dict, store: string, ledger: string, learned?: (store: string) => string | undefined,
+): string {
+  return makeResolver(data, ledger, learned)(store);
 }
 
 export function parseText(data: Dict, text: string, ledger: string): ParsedRow[] {
   const info = ledgerOf(data, ledger);
   const book = info?.voice_book ?? "月次";
   const delim = data.voice.record_delimiter || "円";
-  const aliases = aliasMap(data, ledger);
+  const aliases = aliasesFor(data, ledger);
   const resolve = makeResolver(data, ledger);
 
   const rows: ParsedRow[] = [];

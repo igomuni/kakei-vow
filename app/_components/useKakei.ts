@@ -208,6 +208,19 @@ export function useKakei() {
       return true;
     });
 
+  // 直した内容を辞書に覚える（表記ゆれ: 原文→店名 / 店名辞書: 店名→費目）。同じキーがあれば置き換える。
+  const learn = async (items: { tab: "aliases" | "stores"; key: string; value: string }[]) => {
+    const done: string[] = [];
+    for (const it of items) {
+      const exists = dictRows(it.tab).some((x) => x.key === it.key);
+      const ok = await dictUpsert(it.tab, { key: it.key, value: it.value }, exists ? it.key : undefined);
+      if (!ok) return false;
+      done.push(it.tab === "aliases" ? `表記ゆれ「${it.key}→${it.value}」` : `店名辞書「${it.key}: ${it.value}」`);
+    }
+    if (done.length) notify("ok", `${done.join("・")}を覚えました`);
+    return true;
+  };
+
   const reloadDict = () =>
     run(async () => {
       if (mode !== "google" || !book) return;
@@ -217,7 +230,7 @@ export function useKakei() {
   return {
     loginReady, mode, signedIn: mode === "google" && !!book, token, book, dict, rows, busy, loading, toast,
     setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, reloadDict, freshToken,
-    dictRows, dictUpsert, dictRemove,
+    dictRows, dictUpsert, dictRemove, learn,
   };
 }
 

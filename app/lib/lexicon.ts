@@ -1,0 +1,166 @@
+// 店名の照合と費目の推定（純粋ロジック。HTTP・React は持ち込まない）。
+// 仕様: docs/tasks/store-lexicon/20261209_0050_spec.md
+//
+// - 店名: 表記ゆれ（完全一致）→ 既知の店名（完全一致）→ ゆるい一致（かな・長音・小さい字・記号の違いを無視）。
+//   既知の店名 = 取引に出てきた店名 + 店名辞書のキー + 表記ゆれの正しい店名。
+// - 費目: 店名辞書 → 自分で直した費目（その店の取引の過半数で同じ費目に直していれば）→ 費目ルール。
+// - 見つからない店名には、近い既知の店名を候補として出す（もしかして）。
+import type { Dict } from "@/app/lib/dict";
+import { aliasesFor, categorize } from "@/app/lib/parse";
+import type { TxRow } from "@/app/lib/transactions";
+
+const SMALL: Record<string, string> = {
+  ぁ: "あ", ぃ: "い", ぅ: "う", ぇ: "え", ぉ: "お", っ: "つ", ゃ: "や", ゅ: "ゆ", ょ: "よ", ゎ: "わ", ゕ: "か", ゖ: "け",
+};
+const VOWEL_ROWS: [string, string][] = [
+  ["a", "あかさたなはまやらわがざだばぱ"],
+  ["i", "いきしちにひみりぎじぢびぴ"],
+  ["u", "うくすつぬふむゆるぐずづぶぷゔ"],
+  ["e", "えけせてねへめれげぜでべぺ"],
+  ["o", "おこそとのほもよろをごぞどぼぽ"],
+];
+const VOWEL = new Map<string, string>();
+for (const [v, chars] of VOWEL_ROWS) for (const c of chars) VOWEL.set(c, v);
+const PURE: Record<string, string> = { あ: "a", い: "i", う: "u", え: "e", お: "o" };
+const SYMBOLS = /[\s・･\-‐−–—ー～〜~、。，．,.'’"“”!！?？()（）「」『』[\]【】/／&＆]/g;
+
+// ゆるい照合のためのキー。
+// 全角半角・大文字小文字・カタカナひらがな・小さい字・長音（ー、おう、えい、同じ母音の重なり）・記号の違いを無視する。
+export function looseKey(s: string): string {
+  const base = s.normalize("NFKC").toLowerCase()
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[ぁぃぅぇぉっゃゅょゎゕゖ]/g, (c) => SMALL[c] ?? c)
+    .replace(SYMBOLS, "");
+  let out = "";
+  for (const c of base) {
+    const prev = out.at(-1);
+    const pv = prev ? VOWEL.get(prev) ?? PURE[prev] : undefined;
+    const cv = PURE[c];
+    if (cv && pv && (cv === pv || (cv === "u" && pv === "o") || (cv === "i" && pv === "e"))) continue;
+    out += c;
+  }
+  return out;
+}
+
+// 編集距離（上限 max を超えたら max+1 を返す）。
+export function editDistance(a: string, b: string, max = Infinity): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < best) best = cur[j];
+    }
+    if (best > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+export type StoreMatch = {
+  store: string;
+  via: "alias" | "known" | "loose" | "none";
+};
+
+export type Lexicon = {
+  // 原文 → 店名（どう決まったか付き）
+  match: (raw: string) => StoreMatch;
+  // 店名 → 費目（無ければ ""）
+  category: (store: string) => string;
+  // 既知の店名か（完全一致）
+  isKnown: (store: string) => boolean;
+  // 近い既知の店名（自分自身は除く）
+  suggest: (text: string, limit?: number) => string[];
+  // 表記ゆれ（原文 → 正しい店名）と店名辞書（店名 → 費目）。学習の判定に使う
+  aliases: Record<string, string>;
+  stores: Record<string, string>;
+};
+
+// 自分で直した費目: その店の取引の過半数を同じ費目に直していれば、その費目。
+export function learnedCategories(rows: Pick<TxRow, "store" | "category_override">[]): Map<string, string> {
+  const total = new Map<string, number>();
+  const by = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    const s = r.store.trim();
+    if (!s) continue;
+    total.set(s, (total.get(s) ?? 0) + 1);
+    const ov = r.category_override.trim();
+    if (!ov) continue;
+    const m = by.get(s) ?? new Map<string, number>();
+    m.set(ov, (m.get(ov) ?? 0) + 1);
+    by.set(s, m);
+  }
+  const out = new Map<string, string>();
+  for (const [s, m] of by) {
+    const [cat, n] = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (n * 2 > (total.get(s) ?? 0)) out.set(s, cat);
+  }
+  return out;
+}
+
+export function makeLexicon(dict: Dict, rows: Pick<TxRow, "store" | "category_override">[], ledger = dict.default_ledger): Lexicon {
+  const aliases = aliasesFor(dict, ledger);
+  const stores = { ...dict.shared.stores, ...(dict.byLedger[ledger]?.stores ?? {}) };
+  const learned = learnedCategories(rows);
+
+  // 既知の店名と出現回数
+  const count = new Map<string, number>();
+  for (const r of rows) {
+    const s = r.store.trim();
+    if (s) count.set(s, (count.get(s) ?? 0) + 1);
+  }
+  for (const s of [...Object.keys(stores), ...Object.values(aliases)]) if (s && !count.has(s)) count.set(s, 0);
+
+  // ゆるいキー → 店名（同じキーなら回数の多いほう）。表記ゆれのキーも引けるようにする
+  const byKey = new Map<string, string>();
+  const keyOf = new Map<string, string>();
+  const put = (key: string, store: string) => {
+    if (!key) return;
+    const cur = byKey.get(key);
+    if (cur === undefined || (count.get(store) ?? 0) > (count.get(cur) ?? 0)) byKey.set(key, store);
+  };
+  for (const s of count.keys()) {
+    const k = looseKey(s);
+    keyOf.set(s, k);
+    put(k, s);
+  }
+  const aliasByKey = new Map<string, string>();
+  for (const [a, c] of Object.entries(aliases)) aliasByKey.set(looseKey(a), c);
+
+  const match = (raw: string): StoreMatch => {
+    const s = raw.trim();
+    if (!s) return { store: "", via: "none" };
+    if (aliases[s] !== undefined) return { store: aliases[s], via: "alias" };
+    if (count.has(s)) return { store: s, via: "known" };
+    const k = looseKey(s);
+    const viaAlias = aliasByKey.get(k);
+    if (viaAlias) return { store: viaAlias, via: "loose" };
+    const hit = byKey.get(k);
+    if (hit) return { store: hit, via: "loose" };
+    return { store: s, via: "none" };
+  };
+
+  const category = (store: string): string =>
+    categorize(dict, store, ledger, (s) => learned.get(s));
+
+  const suggest = (text: string, limit = 3): string[] => {
+    const s = text.trim();
+    const k = looseKey(s);
+    if (k.length < 2) return [];
+    const max = k.length <= 3 ? 1 : k.length <= 7 ? 2 : 3;
+    const scored: [string, number, number][] = [];
+    for (const [store, sk] of keyOf) {
+      if (store === s || !sk) continue;
+      let d = editDistance(k, sk, max);
+      // 片方がもう片方を含む（「さくらスーパー」と「さくらスーパー駅前店」など）
+      if (d > max && Math.min(k.length, sk.length) >= 3 && (sk.includes(k) || k.includes(sk))) d = max;
+      if (d <= max) scored.push([store, d, count.get(store) ?? 0]);
+    }
+    scored.sort((a, b) => a[1] - b[1] || b[2] - a[2] || a[0].localeCompare(b[0], "ja"));
+    return scored.slice(0, limit).map(([store]) => store);
+  };
+
+  return { match, category, isKnown: (s) => count.has(s.trim()), suggest, aliases, stores };
+}

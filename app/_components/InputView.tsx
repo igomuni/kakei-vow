@@ -20,6 +20,8 @@ import { usePersisted } from "@/app/_components/usePersisted";
 import Splitter from "@/app/_components/Splitter";
 import { useStickyBar } from "@/app/_components/useStickyBar";
 import { useChat, type ChatTurn } from "@/app/_components/useChat";
+import type { Learn } from "@/app/_components/TxForm";
+import type { Lexicon } from "@/app/lib/lexicon";
 
 const EXAMPLE = "今日 さくらスーパー 2380円 カフェこもれび 640円";
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
@@ -33,7 +35,7 @@ type Props = {
   k: Kakei;
   slots: Record<string, number>;
   categories: string[];
-  resolve: (store: string) => string;
+  lex: Lexicon;
 };
 
 const fmtTime = (iso: string) => {
@@ -51,7 +53,7 @@ const fmtDay = (date: string) => {
   );
 };
 
-export default function InputView({ k, slots, categories, resolve }: Props) {
+export default function InputView({ k, slots, categories, lex }: Props) {
   const wide = useMedia("(min-width: 1024px)");
   const [tab, setTab] = useState<Tab>("chat");
   const [sideTab, setSideTab] = useState<Exclude<Tab, "chat">>("recent");
@@ -70,9 +72,13 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
 
   const parse = useCallback((t: string): TxRow[] => {
     const now = new Date();
-    const rows = parseText(k.dict, expandRelativeDays(t, now), k.dict.default_ledger).map((p) => txRowFromParsed(p, now));
+    const rows = parseText(k.dict, expandRelativeDays(t, now), k.dict.default_ledger).map((p) => {
+      // 表記ゆれ・既知の店名・ゆるい一致で店名を決め、費目は辞書＋自分で直した費目から付け直す
+      const store = lex.match(p.store_raw).store;
+      return txRowFromParsed({ ...p, store, category: store ? lex.category(store) : "" }, now);
+    });
     return fillMissingDates(rows, todayISO(now));
-  }, [k.dict]);
+  }, [k.dict, lex]);
 
   const send = (t = text) => {
     const body = t.trim();
@@ -313,19 +319,31 @@ export default function InputView({ k, slots, categories, resolve }: Props) {
           row={editRow}
           book=""
           categories={categories}
-          resolve={resolve}
+          lex={lex}
           busy={k.busy}
           onClose={() => setEditing(null)}
           onSave={async (row) => {
             if (editing.kind === "draft" && draftTurn) {
               chat.patch(draftTurn.id, { rows: draftTurn.rows.map((r, i) => (i === editing.index ? row : r)) });
               setEditing(null);
+              return true;
             } else if (await k.update(row)) {
               // チャットの登録済みカードにも反映する
               const turn = chat.turns.find((t) => t.rows.some((r) => r.uid === row.uid));
               if (turn) chat.patch(turn.id, { rows: turn.rows.map((r) => (r.uid === row.uid ? row : r)) });
               setEditing(null);
+              return true;
             }
+            return false;
+          }}
+          onLearn={async (items: Learn[], row: TxRow) => {
+            if (!(await k.learn(items))) return;
+            // 未登録のカードで同じ原文の行にも、覚えた店名を当てる
+            const alias = items.find((x) => x.tab === "aliases");
+            if (!alias) return;
+            chat.mapPendingRows((r) => (r.uid !== row.uid && (r.store_raw || r.store) === alias.key
+              ? { ...r, store: row.store, category: row.category, category_override: r.category_override || row.category_override }
+              : r));
           }}
           onDelete={async (uid) => {
             if (editing.kind === "draft" && draftTurn) {
