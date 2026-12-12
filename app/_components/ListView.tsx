@@ -71,6 +71,18 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   }, [pane]);
   const barRef = useRef<HTMLDivElement>(null);
   useStickyBar(barRef, !wide);
+  // 件数・合計・追加の行も見出しの下に貼り付ける。その高さを一覧の中だけの CSS 変数にして、表の見出しをさらにその下に貼る
+  const listRef = useRef<HTMLDivElement>(null);
+  const listHeadRef = useRef<HTMLDivElement>(null);
+  const showList = wide || pane === "list";
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const head = listHeadRef.current;
+    if (!showList || !list || !head) return;
+    const ro = new ResizeObserver(() => list.style.setProperty("--list-head-h", `${head.offsetHeight}px`));
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [showList]);
 
   const inPeriod = useMemo(() => (month === "all" ? k.rows : k.rows.filter((r) => inP(`${rowMonth(r)}-01`, month))), [k.rows, month]);
   const bounds = periodDates(month);
@@ -150,9 +162,9 @@ export default function ListView({ k, month, months, setMonth, slots, categories
         {wide ? <aside className="pane side" aria-label="フィルタ">{filters}</aside> : <div className="pane sticky-bar" ref={barRef}>{filters}</div>}
         {wide && <Splitter label="フィルタの幅" width={filterW} limits={FILTER_W} dir={1} onChange={setFilterW} />}
 
-        {(wide || pane === "list") && (
-        <div className="pane list-pane">
-          <div className="pane-head">
+        {showList && (
+        <div className="pane list-pane" ref={listRef}>
+          <div className="pane-head" ref={listHeadRef}>
             <h2>
               <span className="num">{filtered.length.toLocaleString()}</span> 件
               <span className="faint" style={{ fontWeight: 400 }}>・</span>

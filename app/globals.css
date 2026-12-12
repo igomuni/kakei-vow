@@ -240,6 +240,12 @@ button { cursor: pointer; }
   position: sticky; top: calc(var(--header-h, 0px) + var(--bar-h, 0px)); z-index: 1; background: var(--muted-bg); color: var(--text-2); font-weight: 600; font-size: 12px;
   text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; user-select: none;
 }
+/* 月次・ブックの一覧: 件数・合計・追加の行を見出し（スマホは切り替えバーも）の下に貼り、表の見出しはさらにその下に貼る */
+.list-pane > .pane-head {
+  position: sticky; top: calc(var(--header-h, 0px) + var(--bar-h, 0px)); z-index: 2;
+  background: var(--pane); border-radius: var(--radius) var(--radius) 0 0;
+}
+.list-pane .table th { top: calc(var(--header-h, 0px) + var(--bar-h, 0px) + var(--list-head-h, 0px)); }
 .table th:first-child { border-top-left-radius: var(--radius); }
 .table th:last-child { border-top-right-radius: var(--radius); }
 .table th.sortable { cursor: pointer; }
