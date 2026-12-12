@@ -1,7 +1,8 @@
 "use client";
 
-// 一覧の右のペイン: 期間の合計・前月比・費目の内訳（円グラフ。押すとその費目で絞り込み）・月の推移（全期間）・日ごとの支出。
-// 1 か月を選んでいるときは、月の推移を「同じ月の年ごとの比較」（例: 各年の 9 月）に切り替えられる。
+// 一覧の右のペイン: 期間の合計・前月比・支出のグラフ・費目の内訳（円グラフ。押すとその費目で絞り込み）。
+// 支出のグラフは「月ごと（全期間の推移）／日ごと（選んだ月）／年ごと（選んだ月の各年）」を同じ場所で切り替える。
+// 日ごと・年ごとは 1 か月を選んでいるときだけ。
 import { useMemo } from "react";
 import {
   amountOf, categoryTotals, currentMonth, dailyTotals, formatMonth, monthTotals, previousBasis, sum, UNCATEGORIZED, yen,
@@ -24,6 +25,9 @@ type Props = {
   onMonth: (m: string) => void;
   slots: Record<string, number>;
 };
+
+type ChartMode = "months" | "days" | "years";
+const CHART_MODES: [ChartMode, string][] = [["months", "月ごと"], ["days", "日ごと"], ["years", "年ごと"]];
 
 const man = (n: number) => (n === 0 ? "0" : n >= 10000 ? `${+(n / 10000).toFixed(1)}万` : n.toLocaleString("ja-JP"));
 
@@ -49,7 +53,7 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
   }, [cats, slots]);
   const trend = useMemo(() => (months.length ? monthTotals(rows, months[months.length - 1], months.length) : []), [rows, months]);
   // 選んだ月と同じ月の、年ごとの支出（データのある年だけ・古い順）
-  const [trendMode, setTrendMode] = usePersisted<"months" | "years">("kakei:trendMode", "months");
+  const [chartMode, setChartMode] = usePersisted<ChartMode>("kakei:chartMode", "months");
   const mm = all ? "" : month.slice(5, 7);
   const sameMonth = useMemo(() => {
     if (!mm) return [];
@@ -60,7 +64,8 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
     }
     return [...map].sort(([a], [b]) => a.localeCompare(b)).map(([m, total]) => ({ month: m, total }));
   }, [rows, mm]);
-  const showYears = !all && trendMode === "years";
+  // 1 か月でないときは月ごとだけ
+  const mode: ChartMode = all || !CHART_MODES.some(([id]) => id === chartMode) ? "months" : chartMode;
   const daily = useMemo(() => (all ? [] : dailyTotals(rows, month)), [rows, month, all]);
 
   const now = new Date();
@@ -68,6 +73,10 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
   const basis = all ? null : previousBasis(rows, month, now);
   const diff = basis ? total - basis.total : 0;
   const monthsWithRows = new Set(scope.map(rowMonth).filter(Boolean)).size;
+  const chartTitle = mode === "days" ? `日ごとの支出（${formatMonth(month)}）` : mode === "years" ? `${Number(mm)}月の年ごとの支出` : "月ごとの支出";
+  const chartNote = mode === "days" ? "" : mode === "years"
+    ? (sameMonth.length === 1 ? `${Number(mm)}月のデータは ${sameMonth[0].month.slice(0, 4)} 年だけです。` : sameMonth.length ? "押すとその年の月へ" : "")
+    : "横にスクロール・押すとその月へ";
 
   return (
     <div className="analysis">
@@ -103,46 +112,54 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
 
       <section>
         <div className="sec-head">
-          <h2>{showYears ? `${Number(mm)}月の年ごとの比較` : "月ごとの支出"}</h2>
-          {all ? (
-            <span className="xs faint">横にスクロール・押すとその月へ</span>
-          ) : (
-            <div className="seg" role="group" aria-label="支出のグラフ">
-              <button aria-pressed={!showYears} onClick={() => setTrendMode("months")}>月の推移</button>
-              <button aria-pressed={showYears} onClick={() => setTrendMode("years")}>年の比較</button>
-            </div>
-          )}
+          <h2>{chartTitle}</h2>
+          <div className="seg" role="group" aria-label="支出のグラフ">
+            {CHART_MODES.map(([id, label]) => (
+              <button
+                key={id} aria-pressed={mode === id} disabled={all && id !== "months"}
+                title={all && id !== "months" ? "1 か月を選ぶと使えます" : undefined}
+                onClick={() => setChartMode(id)}
+              >{label}</button>
+            ))}
+          </div>
         </div>
-        {showYears ? (
-          sameMonth.length === 0 ? (
-            <p className="empty">{Number(mm)}月の取引はまだありません。</p>
-          ) : (
-            <>
-              <BarChart
-                bars={sameMonth.map((t) => ({ key: t.month, label: formatMonth(t.month), tick: `${t.month.slice(0, 4)}年`, value: t.total }))}
-                active={sameMonth.some((t) => t.month === month) ? month : undefined}
-                height={140}
-                format={yen}
-                axis={man}
-                onSelect={onMonth}
-                ariaLabel={`${Number(mm)}月の年ごとの支出: ${sameMonth.map((t) => `${formatMonth(t.month)} ${yen(t.total)}`).join("、")}`}
-              />
-              <p className="xs faint" style={{ padding: "0 12px 4px" }}>
-                {sameMonth.length === 1 ? `${Number(mm)}月のデータは ${sameMonth[0].month.slice(0, 4)} 年だけです。` : "押すとその年の月へ"}
-              </p>
-            </>
-          )
-        ) : (
-        <ScrollBarChart
-          bars={trend.map((t) => ({ key: t.month, label: formatMonth(t.month), value: t.total }))}
-          active={range ? range.to : undefined}
-          range={range ?? undefined}
-          format={yen}
-          axis={man}
-          onSelect={onMonth}
-          ariaLabel={`月ごとの支出（全期間）: ${trend.map((t) => `${formatMonth(t.month)} ${yen(t.total)}`).join("、")}`}
-        />
+        {mode === "months" && (
+          <ScrollBarChart
+            bars={trend.map((t) => ({ key: t.month, label: formatMonth(t.month), value: t.total }))}
+            active={range ? range.to : undefined}
+            range={range ?? undefined}
+            format={yen}
+            axis={man}
+            onSelect={onMonth}
+            ariaLabel={`月ごとの支出（全期間）: ${trend.map((t) => `${formatMonth(t.month)} ${yen(t.total)}`).join("、")}`}
+          />
         )}
+        {mode === "days" && (
+          <BarChart
+            bars={daily.map((v, i) => ({
+              key: String(i + 1), label: `${Number(month.slice(5))}/${i + 1}`, value: v,
+              tick: [1, 10, 20, daily.length].includes(i + 1) ? String(i + 1) : undefined,
+            }))}
+            height={140}
+            format={yen}
+            axis={man}
+            ariaLabel={`${formatMonth(month)}の日ごとの支出`}
+          />
+        )}
+        {mode === "years" && (sameMonth.length === 0 ? (
+          <p className="empty">{Number(mm)}月の取引はまだありません。</p>
+        ) : (
+          <BarChart
+            bars={sameMonth.map((t) => ({ key: t.month, label: formatMonth(t.month), tick: `${t.month.slice(0, 4)}年`, value: t.total }))}
+            active={sameMonth.some((t) => t.month === month) ? month : undefined}
+            height={140}
+            format={yen}
+            axis={man}
+            onSelect={onMonth}
+            ariaLabel={`${Number(mm)}月の年ごとの支出: ${sameMonth.map((t) => `${formatMonth(t.month)} ${yen(t.total)}`).join("、")}`}
+          />
+        ))}
+        {chartNote && <p className="xs faint" style={{ padding: "0 12px 4px" }}>{chartNote}</p>}
       </section>
 
       <section>
@@ -180,21 +197,6 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
         )}
       </section>
 
-      {!all && (
-        <section>
-          <div className="sec-head"><h2>日ごとの支出</h2><span className="xs faint">{formatMonth(month)}</span></div>
-          <BarChart
-            bars={daily.map((v, i) => ({
-              key: String(i + 1), label: `${Number(month.slice(5))}/${i + 1}`, value: v,
-              tick: [1, 10, 20, daily.length].includes(i + 1) ? String(i + 1) : undefined,
-            }))}
-            height={120}
-            format={yen}
-            axis={man}
-            ariaLabel={`${formatMonth(month)}の日ごとの支出`}
-          />
-        </section>
-      )}
     </div>
   );
 }
