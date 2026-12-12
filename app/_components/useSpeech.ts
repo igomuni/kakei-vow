@@ -9,6 +9,7 @@
 //   onend が来ないことがあり、待つと入力欄が読み取り専用のまま固まる）。少し待っても終わらなければ abort() する。
 // - 始める前に、前の認識が残っていれば abort() する。start() が例外を投げても固まらない。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { dlog } from "@/app/lib/debug-log";
 
 type Recognition = {
   lang: string;
@@ -90,6 +91,7 @@ export function useSpeech(onText: (text: string) => void) {
 
   const start = useCallback(() => {
     const C = ctor();
+    dlog("マイク: 始める");
     if (!C) return;
     setError("");
     // 前の認識が残っていれば捨てる（同時に 2 つは動かせない）
@@ -111,11 +113,13 @@ export function useSpeech(onText: (text: string) => void) {
       if (rec.current === r) setInterim(live);
     };
     r.onerror = (e) => {
+      dlog(`マイク: エラー ${e.error}`);
       if (rec.current !== r) return;
       if (e.error === "aborted" || e.error === "no-speech") return; // onend で戻す
       setError(e.error === "not-allowed" ? "マイクの使用が許可されていません" : `音声認識エラー: ${e.error}`);
     };
     r.onend = () => {
+      dlog("マイク: 終わった");
       if (stopping.current === r) {
         finishStopping();
         return;
@@ -128,6 +132,7 @@ export function useSpeech(onText: (text: string) => void) {
     rec.current = r;
     try {
       r.start();
+      dlog("マイク: 聞き取りを開始した");
       setListening(true);
     } catch (err) {
       discard(r);

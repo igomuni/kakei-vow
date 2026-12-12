@@ -9,6 +9,7 @@ import ImportPanel from "@/app/_components/ImportPanel";
 import { categorize, storeTags } from "@/app/lib/parse";
 import { useTheme, type Theme } from "@/app/_components/theme";
 import { IconExternal } from "@/app/_components/Icons";
+import { debugOn, setDebug } from "@/app/lib/debug-log";
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: "system", label: "端末に合わせる" },
@@ -23,6 +24,7 @@ export default function SettingsView({ k }: { k: Kakei }) {
   // 辞書で付け直す: 押したら見込みを出し、もう一度押したら書く
   const [plan, setPlan] = useState<ReturnType<typeof reapplyDictionary> | null>(null);
   const lex = useMemo(() => makeLexicon(k.dict, k.rows), [k.dict, k.rows]);
+  const [debug, setDebugState] = useState(debugOn);
 
   return (
     <section className="view">
@@ -64,6 +66,16 @@ export default function SettingsView({ k }: { k: Kakei }) {
             {THEMES.map((t) => (
               <button key={t.id} aria-pressed={theme === t.id} onClick={() => setTheme(t.id)}>{t.label}</button>
             ))}
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="grow">
+            <div>調べもの用の記録</div>
+            <p className="xs faint">読み込みの時刻や、画面が止まった時間・タップが届いた時刻を記録して、画面の左下に出します。家計のデータは記録せず、どこにも送りません。</p>
+          </div>
+          <div className="seg" role="group" aria-label="調べもの用の記録">
+            <button aria-pressed={!debug} onClick={() => { setDebug(false); setDebugState(false); }}>オフ</button>
+            <button aria-pressed={debug} onClick={() => { setDebug(true); setDebugState(true); }}>オン</button>
           </div>
         </div>
       </div>
