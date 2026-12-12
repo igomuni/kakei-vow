@@ -548,7 +548,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .book-bar .month-bar { flex: 1; min-width: 0; border-top: 0; }
 .empty-note { padding: 24px 16px; }
 
-/* ---------- 調べもの用の記録（設定でオンにしたときだけ） ---------- */
+/* ---------- 操作ログ（設定でオンにしたときだけ） ---------- */
 /* 入力画面のマイク（左下）と押し間違えないよう、タブの列の右端に置く（ログイン前の画面では右端の真ん中） */
 .tabs-row { display: flex; align-items: center; }
 .tabs-row .tabs { flex: 1; min-width: 0; }

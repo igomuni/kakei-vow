@@ -95,7 +95,7 @@ export default function AppShell() {
   const { dict } = k;
   // 店名の照合・費目の推定（辞書＋これまでの取引）
   const lex = useMemo(() => dtime("店名の照合表を作る", () => makeLexicon(dict, k.rows)), [dict, k.rows]);
-  // 取引が入れ替わったあと、画面に描き終えた時刻（調べもの用）
+  // 取引が入れ替わったあと、画面に描き終えた時刻（操作ログ用）
   useEffect(() => { if (k.rows.length) dlog(`画面を描き終えた（取引 ${k.rows.length} 件）`); }, [k.rows]);
 
   const toast = k.toast && <div className={`toast ${k.toast.kind}`} role={k.toast.kind === "error" ? "alert" : "status"} key={k.toast.id}>{k.toast.text}</div>;
