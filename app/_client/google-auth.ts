@@ -1,6 +1,7 @@
 // Google ログイン（Google Identity Services のトークンモデル）。ブラウザ専用。
-// トークンはメモリにだけ持ち、保存も送信もしない（Google API への直接呼び出しにだけ使う）。
+// トークンは Google API への直接呼び出しにだけ使い、どこにも送らない。
 // 期限は約1時間。リフレッシュトークンは持たないので、切れたら再取得する。
+// 開き直すたびにログインしなくて済むよう、期限までの間だけこの端末の localStorage に置く（ログアウトで消す）。
 
 export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
@@ -88,7 +89,35 @@ export function isExpired(t: AccessToken | null, marginMs = 60_000): boolean {
   return !t || Date.now() > t.expiresAt - marginMs;
 }
 
+const SAVED_KEY = "kakei:token";
+
+// 取ったトークンを期限つきでこの端末に置く
+export function saveToken(t: AccessToken): void {
+  try {
+    localStorage.setItem(SAVED_KEY, JSON.stringify(t));
+  } catch {}
+}
+
+// 置いてあるトークン（期限が近いもの・壊れたものは消して null）
+export function savedToken(): AccessToken | null {
+  try {
+    const raw = localStorage.getItem(SAVED_KEY);
+    if (!raw) return null;
+    const t = JSON.parse(raw) as Partial<AccessToken>;
+    if (typeof t.value === "string" && typeof t.expiresAt === "number" && !isExpired(t as AccessToken)) return t as AccessToken;
+  } catch {}
+  forgetToken();
+  return null;
+}
+
+export function forgetToken(): void {
+  try {
+    localStorage.removeItem(SAVED_KEY);
+  } catch {}
+}
+
 export async function signOut(t: AccessToken | null): Promise<void> {
+  forgetToken();
   if (!t) return;
   const oauth2 = await loadGis().catch(() => null);
   oauth2?.revoke(t.value);

@@ -2,9 +2,9 @@
 
 // 画面全体の状態（ログイン・家計簿シート・辞書・取引）と操作。
 // データの置き場は2つ: Google（利用者のシート）とデモ（メモリ上のダミー・保存しない）。
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  googleClientId, isExpired, requestAccessToken, signOut, type AccessToken,
+  forgetToken, googleClientId, isExpired, requestAccessToken, savedToken, saveToken, signOut, type AccessToken,
 } from "@/app/_client/google-auth";
 import {
   appendTransactions, deleteDictRow, deleteTransaction, ensureBook, ensureTabs, readTabs, readTransactions, updateTransaction,
@@ -50,6 +50,7 @@ export function useKakei() {
     dlog("ログインの画面を開く");
     const nt = await requestAccessToken();
     dlog("ログインから戻った（トークン取得）");
+    saveToken(nt);
     tokenRef.current = nt;
     setToken(nt);
     return nt.value;
@@ -94,19 +95,47 @@ export function useKakei() {
     }
   }
 
+  async function openBook(t: string) {
+    dlog("ログイン: 家計簿シートを探す");
+    const { book: b, created } = await ensureBook(t, defaultDict);
+    dlog("ログイン: シートが決まった");
+    setBook(b);
+    setMode("google");
+    setRows([]);
+    const note = await loadAll(t, b);
+    notify("ok", (created ? "家計簿シートを作成しました" : "家計簿シートを読み込みました") + note);
+  }
+
   const login = () =>
     run(async () => {
       dlog("ログイン: 押された");
-      const t = await freshToken();
-      dlog("ログイン: 家計簿シートを探す");
-      const { book: b, created } = await ensureBook(t, defaultDict);
-      dlog("ログイン: シートが決まった");
-      setBook(b);
-      setMode("google");
-      setRows([]);
-      const note = await loadAll(t, b);
-      notify("ok", (created ? "家計簿シートを作成しました" : "家計簿シートを読み込みました") + note);
+      await openBook(await freshToken());
     });
+
+  // 開いたとき、この端末に期限内のトークンが残っていれば、ログインを押さずに続きから読み込む。
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!loginReady || restored.current) return;
+    restored.current = true;
+    const saved = savedToken();
+    if (!saved) return;
+    dlog("ログイン: 残っていたトークンで続ける");
+    tokenRef.current = saved;
+    setToken(saved);
+    void run(async () => {
+      try {
+        await openBook(saved.value);
+      } catch (e) {
+        // 取り消されたトークンなどで読めなければ、捨ててログイン画面に戻す
+        forgetToken();
+        tokenRef.current = null;
+        setToken(null);
+        setMode("welcome");
+        throw e;
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const reload = () =>
     run(async () => {

@@ -35,7 +35,7 @@ export default function SettingsView({ k }: { k: Kakei }) {
             <div className="settings-row">
               <div className="grow">
                 <div>Google でログイン中</div>
-                <p className="xs faint">トークンはこの画面のメモリにだけ置き、約1時間で切れます。</p>
+                <p className="xs faint">ログインの鍵（トークン）はこの端末に約1時間だけ置き、その間は開き直してもログインなしで使えます。ログアウトするとすぐ消します。</p>
               </div>
               <button className="btn btn-danger btn-sm" onClick={() => void k.logout()} disabled={k.busy}>ログアウト</button>
             </div>
