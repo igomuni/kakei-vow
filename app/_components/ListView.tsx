@@ -151,6 +151,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
 
   const formProps = {
     book,
+    period: month,
     categories,
     lex,
     busy: k.busy,

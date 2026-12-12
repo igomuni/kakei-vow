@@ -1,7 +1,7 @@
 "use client";
 
 // 一覧の右のペイン: 期間の合計・前月比・支出のグラフ・費目の内訳（円グラフ。押すとその費目で絞り込み）。
-// 支出のグラフは「月ごと／日ごと／年ごと」を同じ場所で切り替える。
+// 支出のグラフは「年／月／日」（年ごと・月ごと・日ごと）を同じ場所で切り替える。
 import { useMemo } from "react";
 import {
   categoryTotals, currentMonth, dailyTotals, formatMonth, monthTotals, previousBasis, sameSpanByYear, sum, UNCATEGORIZED, yen,
@@ -26,7 +26,7 @@ type Props = {
 };
 
 type ChartMode = "months" | "days" | "years";
-const CHART_MODES: [ChartMode, string][] = [["months", "月ごと"], ["days", "日ごと"], ["years", "年ごと"]];
+const CHART_MODES: [ChartMode, string][] = [["years", "年"], ["months", "月"], ["days", "日"]];
 
 // 年ごとの比較のラベル: 2026年9月 / 2026年 / 2026年9〜12月 / 2025/11〜2026/02
 function spanLabel(from: string, to: string): string {
