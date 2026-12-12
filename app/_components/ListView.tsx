@@ -21,7 +21,8 @@ import TxEditor from "@/app/_components/TxEditor";
 import type { Learn } from "@/app/_components/TxForm";
 import type { Lexicon } from "@/app/lib/lexicon";
 import AnalysisPane from "@/app/_components/AnalysisPane";
-import { IconPlus, IconRefresh } from "@/app/_components/Icons";
+import { IconCopy, IconPlus, IconRefresh } from "@/app/_components/Icons";
+import { numbersTSV } from "@/app/lib/numbers";
 
 type Props = {
   k: Kakei;
@@ -124,6 +125,30 @@ export default function ListView({ k, month, months, setMonth, slots, categories
     </th>
   );
 
+  // 表示中の取引（フィルタ後）を Numbers に貼る形でコピーする
+  const copyForNumbers = async () => {
+    const text = numbersTSV(filtered);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // clipboard API が使えないときは選択してコピー
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      if (!ok) {
+        k.notify("error", "コピーできませんでした");
+        return;
+      }
+    }
+    k.notify("ok", `${filtered.length} 件をコピーしました（Numbers の日付の列を選んで貼ってください）`);
+  };
+
   const formProps = {
     book,
     categories,
@@ -174,6 +199,12 @@ export default function ListView({ k, month, months, setMonth, slots, categories
             <div className="row" style={{ gap: 6 }}>
               <button className="icon-btn" onClick={() => void k.reload()} disabled={k.busy || k.loading} aria-label="読み直す" title="読み直す">
                 <IconRefresh size={16} />
+              </button>
+              <button
+                className="icon-btn" onClick={() => void copyForNumbers()} disabled={filtered.length === 0}
+                aria-label="Numbers 用にコピー" title="Numbers 用にコピー（日付・金額・店名・備考のタブ区切り）"
+              >
+                <IconCopy size={16} />
               </button>
               <button className="btn btn-primary btn-sm" onClick={() => setSelected("new")}>
                 <IconPlus size={14} />追加

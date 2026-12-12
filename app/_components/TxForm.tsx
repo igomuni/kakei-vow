@@ -138,7 +138,8 @@ export default function TxForm({ row, book, categories, lex, busy, autoFocus, on
           <label className="field">
             <span>日付</span>
             <input
-              className="input" type="date" value={date}
+              // max を 4 桁の年にすると、ブラウザの年の欄が 4 桁で月へ進む（「20260930」と続けて打っても 2026/09/30 になる）
+              className="input" type="date" value={date} max="9999-12-31"
               onChange={(e) => {
                 setDate(e.target.value);
                 if (!monthTouched) setMonth(monthOfDate(e.target.value));
@@ -148,7 +149,7 @@ export default function TxForm({ row, book, categories, lex, busy, autoFocus, on
           <label className="field">
             <span>計上月</span>
             <input
-              className="input" type="month" value={month}
+              className="input" type="month" value={month} max="9999-12"
               onChange={(e) => { setMonth(e.target.value); setMonthTouched(e.target.value !== monthOfDate(date)); }}
             />
           </label>
