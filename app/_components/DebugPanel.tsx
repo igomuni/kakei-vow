@@ -40,7 +40,7 @@ export default function DebugPanel({ place }: { place: "tabs" | "float" }) {
 
   if (!open) {
     return (
-      <button type="button" className={`debug-chip ${place}`} data-debug-panel onClick={() => setOpen(true)} aria-label="操作ログを開く">
+      <button type="button" className={`debug-chip ${place === "tabs" ? "in-tabs" : "float"}`} data-debug-panel onClick={() => setOpen(true)} aria-label="操作ログを開く">
         ログ {list.length}
       </button>
     );
