@@ -146,7 +146,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
         return;
       }
     }
-    k.notify("ok", `${filtered.length} 件をコピーしました（Numbers の日付の列を選んで貼ってください）`);
+    k.notify("ok", `${filtered.length} 件をコピーしました`);
   };
 
   const formProps = {
