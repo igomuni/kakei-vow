@@ -79,7 +79,7 @@ export default function AnalysisPane({ rows, scope, month, months, cat, onCat, o
   const diff = basis ? total - basis.total : 0;
   const monthsWithRows = new Set(scope.map(rowMonth).filter(Boolean)).size;
   const chartTitle =
-    mode === "days" ? `日ごとの支出（${formatMonth(month)}）`
+    mode === "days" ? `${formatMonth(month)}の支出`
     : mode === "years" ? (single ? `${Number(month.slice(5, 7))}月の年ごとの支出` : isYear ? "年ごとの支出" : "同じ期間の年ごとの支出")
     : isYear && range ? `月ごとの支出（${range.from.slice(0, 4)}年）` : "月ごとの支出";
   const chartNote =
