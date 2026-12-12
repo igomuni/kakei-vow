@@ -1,6 +1,7 @@
 "use client";
 
-// 調べもの用の記録の表示（記録が有効なときだけ、画面の左下に小さく出す）。
+// 操作ログの表示（操作ログを記録しているときだけ）。ボタンは画面のタブの列の右端（ログイン前の画面では右端の真ん中）に置き、
+// 入力画面のマイク（左下）と離す。開いた記録は見出しの下に出す。
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { clearDebug, debugEntries, debugOn, debugText, subscribeDebug } from "@/app/lib/debug-log";
 
@@ -8,7 +9,7 @@ let version = 0;
 const subscribe = (f: () => void) => subscribeDebug(() => { version += 1; f(); });
 const snapshot = () => version;
 
-export default function DebugPanel() {
+export default function DebugPanel({ place }: { place: "tabs" | "float" }) {
   useSyncExternalStore(subscribe, snapshot, () => 0);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -39,15 +40,15 @@ export default function DebugPanel() {
 
   if (!open) {
     return (
-      <button type="button" className="debug-chip" data-debug-panel onClick={() => setOpen(true)} aria-label="調べもの用の記録を開く">
-        記録 {list.length}
+      <button type="button" className={`debug-chip ${place}`} data-debug-panel onClick={() => setOpen(true)} aria-label="操作ログを開く">
+        ログ {list.length}
       </button>
     );
   }
   return (
-    <div className="debug-panel" data-debug-panel role="dialog" aria-label="調べもの用の記録">
+    <div className="debug-panel" data-debug-panel role="dialog" aria-label="操作ログ">
       <div className="debug-actions">
-        <b className="grow">記録 {list.length}</b>
+        <b className="grow">操作ログ {list.length}</b>
         <button type="button" className="btn btn-sm" onClick={() => void copy()}>{copied ? "コピーした" : "コピー"}</button>
         <button type="button" className="btn btn-sm" onClick={clearDebug}>消す</button>
         <button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>閉じる</button>
