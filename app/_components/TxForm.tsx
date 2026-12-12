@@ -6,6 +6,7 @@ import { amountOf, todayISO } from "@/app/lib/summary";
 import { applyPatch, effectiveCategory, monthOfDate, newUid, rowMonth, type TxRow } from "@/app/lib/transactions";
 import { joinList, retag, splitList } from "@/app/lib/tags";
 import type { Lexicon } from "@/app/lib/lexicon";
+import { defaultDateIn, type Period } from "@/app/lib/period";
 
 // 直した内容から辞書に覚えるもの
 export type Learn = { tab: "aliases" | "stores"; key: string; value: string };
@@ -13,6 +14,7 @@ export type Learn = { tab: "aliases" | "stores"; key: string; value: string };
 export type TxFormProps = {
   row: TxRow | null; // null = 新規
   book: string; // 新規の行の帳簿（空＝月次）
+  period?: Period; // 新規の行の日付は、一覧で選んでいる期間に合わせる
   categories: string[];
   lex: Lexicon; // 店名の照合・費目の推定
   busy?: boolean;
@@ -32,20 +34,20 @@ const SOURCE_LABEL: Record<string, string> = {
   csv: "CSV から取り込み",
 };
 
-function blankRow(book: string): TxRow {
+function blankRow(book: string, period: Period): TxRow {
   const now = new Date();
   const ts = now.toISOString();
-  const date = todayISO(now);
+  const date = defaultDateIn(period, todayISO(now));
   return {
     uid: newUid(now), date, month: monthOfDate(date), book, amount: "", store: "", store_raw: "", memo: "",
     category: "", category_override: "", source: "form", transcribed_at: "", created_at: ts, updated_at: ts, tags: "",
   };
 }
 
-export default function TxForm({ row, book, categories, lex, busy, autoFocus, onSave, onLearn, onDelete, onCancel }: TxFormProps) {
+export default function TxForm({ row, book, period = "all", categories, lex, busy, autoFocus, onSave, onLearn, onDelete, onCancel }: TxFormProps) {
   const isNew = row === null;
   const resolve = lex.category;
-  const [base] = useState<TxRow>(() => row ?? blankRow(book));
+  const [base] = useState<TxRow>(() => row ?? blankRow(book, period));
   const [date, setDate] = useState(base.date);
   // 計上月（どの月の家計に数えるか）。日付の年月のままなら日付に追従する。
   const [month, setMonth] = useState(rowMonth(base));

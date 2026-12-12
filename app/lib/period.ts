@@ -64,3 +64,13 @@ export function periodMonths(p: Period): number {
   const [ty, tm] = r.to.split("-").map(Number);
   return (ty - fy) * 12 + (tm - fm) + 1;
 }
+
+// 新しく追加する行の日付の初期値: 今日が期間に入っていれば今日。期間が過去なら最後の月の 1 日、
+// 未来なら最初の月の 1 日（年や複数月を選んでいるときも、今日に近い端の月にする）。全期間は今日。
+export function defaultDateIn(p: Period, today: string): string {
+  const r = periodBounds(p);
+  if (!r) return today;
+  const m = today.slice(0, 7);
+  if (m >= r.from && m <= r.to) return today;
+  return `${m > r.to ? r.to : r.from}-01`;
+}
