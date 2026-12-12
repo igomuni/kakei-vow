@@ -202,7 +202,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
               </button>
               <button
                 className="icon-btn" onClick={() => void copyForNumbers()} disabled={filtered.length === 0}
-                aria-label="Numbers 用にコピー" title="Numbers 用にコピー（日付・支出・店名・備考のタブ区切り）"
+                aria-label="Numbers 用にコピー" title="Numbers 用にコピー（日付・金額・店名・備考のタブ区切り）"
               >
                 <IconCopy size={16} />
               </button>
