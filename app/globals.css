@@ -552,9 +552,10 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* 入力画面のマイク（左下）と押し間違えないよう、タブの列の右端に置く（ログイン前の画面では右端の真ん中） */
 .tabs-row { display: flex; align-items: center; }
 .tabs-row .tabs { flex: 1; min-width: 0; }
+/* 「tabs」という名前はタブの列のクラスと重なるので使わない（重なると列の余白や幅がボタンに付いて大きくなる） */
 .debug-chip {
-  flex: none; margin: 0 10px 0 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
-  background: var(--pane); color: var(--text-2); font-size: 11px; white-space: nowrap;
+  flex: none; margin: 0 10px 0 4px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--pane); color: var(--text-3); font-size: 11px; line-height: 16px; white-space: nowrap;
 }
 .debug-chip.float {
   position: fixed; right: 0; top: 50%; z-index: 70; transform: translateY(-50%); margin: 0;
