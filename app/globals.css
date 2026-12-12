@@ -549,17 +549,18 @@ body.resizing { cursor: col-resize; user-select: none; }
 .empty-note { padding: 24px 16px; }
 
 /* ---------- 調べもの用の記録（設定でオンにしたときだけ） ---------- */
+/* 入力画面のマイク（左下）と押し間違えないよう、画面の右端の真ん中に置く */
 .debug-chip {
-  position: fixed; left: 8px; bottom: calc(8px + var(--safe-b)); z-index: 70;
-  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--pane); color: var(--text-2);
-  font-size: 11px; opacity: 0.85;
+  position: fixed; right: 0; top: 50%; z-index: 70; transform: translateY(-50%);
+  padding: 6px 6px 6px 8px; border-radius: var(--radius) 0 0 var(--radius); border: 1px solid var(--border); border-right: 0;
+  background: var(--pane); color: var(--text-2); font-size: 11px; opacity: 0.85;
 }
 .debug-panel {
-  position: fixed; left: 8px; right: 8px; bottom: calc(8px + var(--safe-b)); z-index: 70; max-height: 45vh;
+  position: fixed; left: 8px; right: 8px; top: calc(var(--header-h, 88px) + 8px); z-index: 70; max-height: 45vh;
   display: flex; flex-direction: column; background: var(--pane); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow-pop); font-size: 11px;
 }
-@media (min-width: 1024px) { .debug-panel { right: auto; width: 440px; } }
+@media (min-width: 1024px) { .debug-panel { left: auto; width: 440px; } }
 .debug-actions { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border-soft); }
 .debug-list { list-style: none; margin: 0; padding: 4px 8px; overflow: auto; }
 .debug-list li { padding: 1px 0; white-space: pre-wrap; word-break: break-all; }

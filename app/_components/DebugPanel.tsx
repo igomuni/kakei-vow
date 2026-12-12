@@ -1,6 +1,6 @@
 "use client";
 
-// 調べもの用の記録の表示（記録が有効なときだけ、画面の左下に小さく出す）。
+// 調べもの用の記録の表示（記録が有効なときだけ、画面の右端に小さく出す。開くと見出しの下に出る）。
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { clearDebug, debugEntries, debugOn, debugText, subscribeDebug } from "@/app/lib/debug-log";
 
