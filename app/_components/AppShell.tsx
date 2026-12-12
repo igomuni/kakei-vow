@@ -101,7 +101,7 @@ export default function AppShell() {
   const toast = k.toast && <div className={`toast ${k.toast.kind}`} role={k.toast.kind === "error" ? "alert" : "status"} key={k.toast.id}>{k.toast.text}</div>;
 
   if (k.mode === "welcome") {
-    return <>{<Welcome k={k} />}{toast}<DebugPanel /></>;
+    return <>{<Welcome k={k} />}{toast}<DebugPanel place="float" /></>;
   }
 
   return (
@@ -113,11 +113,14 @@ export default function AppShell() {
           <span className="grow" />
           {k.signedIn && k.book && <a className="xs muted" href={k.book.url} target="_blank" rel="noreferrer">シートを開く</a>}
         </div>
-        <nav className="tabs" role="tablist" aria-label="画面">
-          {VIEWS.map(({ id, label }) => (
-            <button key={id} className="tab" role="tab" aria-selected={view === id} onClick={() => go(id)}>{label}</button>
-          ))}
-        </nav>
+        <div className="tabs-row">
+          <nav className="tabs" role="tablist" aria-label="画面">
+            {VIEWS.map(({ id, label }) => (
+              <button key={id} className="tab" role="tab" aria-selected={view === id} onClick={() => go(id)}>{label}</button>
+            ))}
+          </nav>
+          <DebugPanel place="tabs" />
+        </div>
         {view === "monthly" && <MonthStrip months={monthly.options} value={monthly.month} counts={monthly.counts} onChange={monthly.pick} />}
         {view === "books" && books.length > 0 && (
           <div className="book-bar">
@@ -142,7 +145,6 @@ export default function AppShell() {
         {view === "settings" && <SettingsView k={k} />}
       </main>
       {toast}
-      <DebugPanel />
     </>
   );
 }

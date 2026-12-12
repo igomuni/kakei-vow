@@ -71,7 +71,7 @@ export default function SettingsView({ k }: { k: Kakei }) {
         <div className="settings-row">
           <div className="grow">
             <div>調べもの用の記録</div>
-            <p className="xs faint">読み込みの時刻や、画面が止まった時間・タップが届いた時刻を記録して、画面の右端に出します。家計のデータは記録せず、どこにも送りません。</p>
+            <p className="xs faint">読み込みの時刻や、画面が止まった時間・タップが届いた時刻を記録して、画面のタブの列の右端に出します。家計のデータは記録せず、どこにも送りません。</p>
           </div>
           <div className="seg" role="group" aria-label="調べもの用の記録">
             <button aria-pressed={!debug} onClick={() => { setDebug(false); setDebugState(false); }}>オフ</button>

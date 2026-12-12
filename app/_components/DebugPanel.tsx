@@ -1,6 +1,7 @@
 "use client";
 
-// 調べもの用の記録の表示（記録が有効なときだけ、画面の右端に小さく出す。開くと見出しの下に出る）。
+// 調べもの用の記録の表示（記録が有効なときだけ）。ボタンは画面のタブの列の右端（ログイン前の画面では右端の真ん中）に置き、
+// 入力画面のマイク（左下）と離す。開いた記録は見出しの下に出す。
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { clearDebug, debugEntries, debugOn, debugText, subscribeDebug } from "@/app/lib/debug-log";
 
@@ -8,7 +9,7 @@ let version = 0;
 const subscribe = (f: () => void) => subscribeDebug(() => { version += 1; f(); });
 const snapshot = () => version;
 
-export default function DebugPanel() {
+export default function DebugPanel({ place }: { place: "tabs" | "float" }) {
   useSyncExternalStore(subscribe, snapshot, () => 0);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -39,7 +40,7 @@ export default function DebugPanel() {
 
   if (!open) {
     return (
-      <button type="button" className="debug-chip" data-debug-panel onClick={() => setOpen(true)} aria-label="調べもの用の記録を開く">
+      <button type="button" className={`debug-chip ${place}`} data-debug-panel onClick={() => setOpen(true)} aria-label="調べもの用の記録を開く">
         記録 {list.length}
       </button>
     );

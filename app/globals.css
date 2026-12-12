@@ -549,11 +549,16 @@ body.resizing { cursor: col-resize; user-select: none; }
 .empty-note { padding: 24px 16px; }
 
 /* ---------- 調べもの用の記録（設定でオンにしたときだけ） ---------- */
-/* 入力画面のマイク（左下）と押し間違えないよう、画面の右端の真ん中に置く */
+/* 入力画面のマイク（左下）と押し間違えないよう、タブの列の右端に置く（ログイン前の画面では右端の真ん中） */
+.tabs-row { display: flex; align-items: center; }
+.tabs-row .tabs { flex: 1; min-width: 0; }
 .debug-chip {
-  position: fixed; right: 0; top: 50%; z-index: 70; transform: translateY(-50%);
-  padding: 6px 6px 6px 8px; border-radius: var(--radius) 0 0 var(--radius); border: 1px solid var(--border); border-right: 0;
-  background: var(--pane); color: var(--text-2); font-size: 11px; opacity: 0.85;
+  flex: none; margin: 0 10px 0 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--pane); color: var(--text-2); font-size: 11px; white-space: nowrap;
+}
+.debug-chip.float {
+  position: fixed; right: 0; top: 50%; z-index: 70; transform: translateY(-50%); margin: 0;
+  padding: 6px 6px 6px 8px; border-radius: var(--radius) 0 0 var(--radius); border-right: 0; opacity: 0.85;
 }
 .debug-panel {
   position: fixed; left: 8px; right: 8px; top: calc(var(--header-h, 88px) + 8px); z-index: 70; max-height: 45vh;
