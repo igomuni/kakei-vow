@@ -102,6 +102,38 @@ export function dailyTotals(rows: TxRow[], month: string): number[] {
   return out;
 }
 
+export type SpanTotal = { from: string; to: string; total: number; count: number };
+
+// 月の範囲 from〜to（両端を含む）を 1 年ずつずらした同じ期間の合計（取引のある期間だけ・古い順）。
+// 1 か月なら各年の同じ月、1 年なら各年、11 月〜翌 2 月なら各年の 11 月〜翌 2 月。
+export function sameSpanByYear(rows: TxRow[], from: string, to: string): SpanTotal[] {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const r of rows) {
+    const y = Number(rowMonth(r).slice(0, 4));
+    if (!y) continue;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minY)) return [];
+  const out: SpanTotal[] = [];
+  for (let k = minY - Number(to.slice(0, 4)); k <= maxY - Number(from.slice(0, 4)); k++) {
+    const f = shiftMonth(from, 12 * k);
+    const t = shiftMonth(to, 12 * k);
+    let total = 0;
+    let count = 0;
+    for (const r of rows) {
+      const m = rowMonth(r);
+      if (m && m >= f && m <= t) {
+        total += amountOf(r);
+        count += 1;
+      }
+    }
+    if (count) out.push({ from: f, to: t, total, count });
+  }
+  return out;
+}
+
 // 取引のある月（新しい順）。
 export function monthsWithData(rows: TxRow[]): string[] {
   return [...new Set(rows.map(rowMonth).filter(Boolean))].sort().reverse();
