@@ -17,6 +17,7 @@ import { attachAlias, dictRowsFromValues, valuesFromDictRows, type DictRow, type
 import { mergeDict } from "@/app/lib/dict";
 import type { TxRow } from "@/app/lib/transactions";
 import { joinList, splitList } from "@/app/lib/tags";
+import { dlog, dtime } from "@/app/lib/debug-log";
 
 export type Mode = "welcome" | "demo" | "google";
 export type Toast = { id: number; kind: "ok" | "error"; text: string };
@@ -28,7 +29,7 @@ export function useKakei() {
   const [book, setBook] = useState<BookRef | null>(null);
   // 各自の辞書タブ（見出し込みの値）。辞書はここから既定辞書に重ねて作る。
   const [tabs, setTabs] = useState<Partial<Record<BookTab, string[][]>>>(() => (loginReady ? {} : demoDictTabs()));
-  const dict = useMemo(() => mergeDict(defaultDict, userDictFromTabs(tabs)), [tabs]);
+  const dict = useMemo(() => dtime("辞書を組み立て", () => mergeDict(defaultDict, userDictFromTabs(tabs))), [tabs]);
   const [rows, setRows] = useState<TxRow[]>(() => (loginReady ? [] : demoTransactions()));
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -38,6 +39,7 @@ export function useKakei() {
 
   const notify = useCallback((kind: Toast["kind"], text: string) => {
     toastId.current += 1;
+    dlog(`お知らせ(${kind}): ${text}`);
     setToast({ id: toastId.current, kind, text });
   }, []);
 
@@ -45,7 +47,9 @@ export function useKakei() {
   const freshToken = useCallback(async (): Promise<string> => {
     const t = tokenRef.current;
     if (t && !isExpired(t)) return t.value;
+    dlog("ログインの画面を開く");
     const nt = await requestAccessToken();
+    dlog("ログインから戻った（トークン取得）");
     tokenRef.current = nt;
     setToken(nt);
     return nt.value;
@@ -66,12 +70,15 @@ export function useKakei() {
   // 読み込む前に足りないタブを作り直す。作り直したタブがあれば、その知らせを返す。
   async function loadAll(t: string, b: BookRef): Promise<string> {
     setLoading(true);
+    dlog("読み込み: タブを確かめる");
     try {
       const { made, setAside, aliasesMoved } = await ensureTabs(t, b.id, defaultDict);
+      dlog("読み込み: 辞書と取引を読む");
       const [tb, tx] = await Promise.all([
         readTabs(t, b.id, ["stores", "category_rules", "ledgers", "meta"]),
         readTransactions(t, b.id),
       ]);
+      dlog(`読み込み: 届いた（取引 ${tx.length} 件）`);
       setTabs(tb);
       setRows(tx.reverse());
       if (setAside) {
@@ -83,13 +90,17 @@ export function useKakei() {
       return notes.length ? `（${notes.join("。")}）` : "";
     } finally {
       setLoading(false);
+      dlog("読み込み: 終わり");
     }
   }
 
   const login = () =>
     run(async () => {
+      dlog("ログイン: 押された");
       const t = await freshToken();
+      dlog("ログイン: 家計簿シートを探す");
       const { book: b, created } = await ensureBook(t, defaultDict);
+      dlog("ログイン: シートが決まった");
       setBook(b);
       setMode("google");
       setRows([]);

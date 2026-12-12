@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { categoryOptions } from "@/app/lib/categories";
 import { makeLexicon } from "@/app/lib/lexicon";
+import { dlog, dtime } from "@/app/lib/debug-log";
+import DebugPanel from "@/app/_components/DebugPanel";
 import { categoryOf, categorySlots, currentMonth, monthsWithData, shiftMonth, UNCATEGORIZED } from "@/app/lib/summary";
 import { useKakei } from "@/app/_components/useKakei";
 import InputView from "@/app/_components/InputView";
@@ -80,7 +82,7 @@ export default function AppShell() {
     bk.reset();
   };
 
-  const slots = useMemo(() => categorySlots(k.rows), [k.rows]);
+  const slots = useMemo(() => dtime("費目の並びを作る", () => categorySlots(k.rows)), [k.rows]);
   const categories = useMemo(
     () => categoryOptions(
       Object.keys(slots),
@@ -92,12 +94,14 @@ export default function AppShell() {
   );
   const { dict } = k;
   // 店名の照合・費目の推定（辞書＋これまでの取引）
-  const lex = useMemo(() => makeLexicon(dict, k.rows), [dict, k.rows]);
+  const lex = useMemo(() => dtime("店名の照合表を作る", () => makeLexicon(dict, k.rows)), [dict, k.rows]);
+  // 取引が入れ替わったあと、画面に描き終えた時刻（調べもの用）
+  useEffect(() => { if (k.rows.length) dlog(`画面を描き終えた（取引 ${k.rows.length} 件）`); }, [k.rows]);
 
   const toast = k.toast && <div className={`toast ${k.toast.kind}`} role={k.toast.kind === "error" ? "alert" : "status"} key={k.toast.id}>{k.toast.text}</div>;
 
   if (k.mode === "welcome") {
-    return <>{<Welcome k={k} />}{toast}</>;
+    return <>{<Welcome k={k} />}{toast}<DebugPanel /></>;
   }
 
   return (
@@ -138,6 +142,7 @@ export default function AppShell() {
         {view === "settings" && <SettingsView k={k} />}
       </main>
       {toast}
+      <DebugPanel />
     </>
   );
 }
