@@ -3,7 +3,7 @@
 // 取引の追加・編集フォーム。PC は一覧の右のペイン、スマホはシート（TxEditor）の中で使う。
 import { useEffect, useRef, useState } from "react";
 import { amountOf, todayISO } from "@/app/lib/summary";
-import { applyPatch, effectiveCategory, monthOfDate, newUid, rowMonth, type TxRow } from "@/app/lib/transactions";
+import { applyPatch, effectiveCategory, isTranscribed, monthOfDate, newUid, rowMonth, type TxRow } from "@/app/lib/transactions";
 import { joinList, retag, splitList } from "@/app/lib/tags";
 import type { Lexicon } from "@/app/lib/lexicon";
 import { defaultDateIn, type Period } from "@/app/lib/period";
@@ -62,6 +62,8 @@ export default function TxForm({ row, book, period = "all", categories, lex, bus
   const [tags, setTags] = useState(base.tags);
   const [tagsStore, setTagsStore] = useState(base.store);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Numbers に転記済みか（Numbers から取り込んだ行は元から転記済みで、外せない）
+  const [transcribed, setTranscribed] = useState(isTranscribed(base));
   // 覚えるかどうか（聞き取り名は音声の原文があるときだけ最初からオン）
   const [learnAlias, setLearnAlias] = useState(base.store_raw !== "");
   const [learnStore, setLearnStore] = useState(false);
@@ -110,6 +112,9 @@ export default function TxForm({ row, book, period = "all", categories, lex, bus
       },
       new Date(), resolve,
     );
+    if (base.source !== "numbers") {
+      next.transcribed_at = transcribed ? base.transcribed_at || new Date().toISOString() : "";
+    }
     // 原文の無い行（取り込み・手入力）で店名を直したら、元の店名を原文として残す
     if (!isNew && !base.store_raw && s !== base.store) next.store_raw = base.store;
     if (isNew) {
@@ -233,13 +238,19 @@ export default function TxForm({ row, book, period = "all", categories, lex, bus
             )}
           </div>
         )}
+        {!isNew && base.source !== "numbers" && (
+          <label className="check">
+            <input type="checkbox" checked={transcribed} onChange={(e) => setTranscribed(e.target.checked)} />
+            <span>Numbers に転記済み</span>
+          </label>
+        )}
         <p className="xs faint">返金・手当はマイナスの金額で入れます。</p>
         {!isNew && (
           <p className="meta-line">
             {base.store_raw && base.store_raw !== base.store ? `音声の原文: ${base.store_raw}・` : ""}
             {base.book ? `ブック: ${base.book}・` : ""}
             {base.source ? `出自: ${SOURCE_LABEL[base.source] ?? base.source}・` : ""}
-            {base.transcribed_at ? `Numbers 転記済み・` : ""}uid: {base.uid}
+            uid: {base.uid}
           </p>
         )}
       </div>

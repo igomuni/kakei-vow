@@ -1,6 +1,6 @@
 // 一覧の絞り込み条件と適用。純粋ロジック。
 import { amountOf, categoryOf, weekdayOf } from "@/app/lib/summary";
-import type { TxRow } from "@/app/lib/transactions";
+import { isTranscribed, type TxRow } from "@/app/lib/transactions";
 import { splitList } from "@/app/lib/tags";
 
 // 複数選択の値の約束（MultiSelectCombo と同じ）: 空配列 = すべて、[NONE_SELECTED] = なし、それ以外 = 選んだものだけ。
@@ -15,9 +15,10 @@ export type TxFilter = {
   tags: string[]; // どれかのタグが付いた行（空 = 絞り込みなし）
   min: string; // 金額の下限（空 = なし）
   max: string;
+  transcribed: "" | "no" | "yes"; // Numbers への転記（空 = すべて・no = 未転記・yes = 転記済み）
 };
 
-export const EMPTY_FILTER: TxFilter = { from: "", to: "", weekdays: [], text: "", cats: [], tags: [], min: "", max: "" };
+export const EMPTY_FILTER: TxFilter = { from: "", to: "", weekdays: [], text: "", cats: [], tags: [], min: "", max: "", transcribed: "" };
 
 const num = (s: string): number | null => {
   const t = s.replace(/[,¥円\s]/g, "");
@@ -28,7 +29,7 @@ const num = (s: string): number | null => {
 
 // 指定中の条件の数。
 export function activeCount(f: TxFilter): number {
-  return [f.from || f.to, f.weekdays.length > 0, f.text.trim(), num(f.min) !== null || num(f.max) !== null, f.cats.length > 0, f.tags.length > 0]
+  return [f.from || f.to, f.weekdays.length > 0, f.text.trim(), num(f.min) !== null || num(f.max) !== null, f.cats.length > 0, f.tags.length > 0, f.transcribed !== ""]
     .filter(Boolean).length;
 }
 
@@ -49,6 +50,7 @@ export function applyFilterExceptCats(rows: TxRow[], f: TxFilter): TxRow[] {
   return rows.filter((r) => {
     if (none) return false;
     if (tagSet.size && !splitList(r.tags).some((t) => tagSet.has(t))) return false;
+    if (f.transcribed && isTranscribed(r) !== (f.transcribed === "yes")) return false;
     if (f.from && (!r.date || r.date < f.from)) return false;
     if (f.to && (!r.date || r.date > f.to)) return false;
     if (wd.size && !wd.has(weekdayOf(r.date))) return false;

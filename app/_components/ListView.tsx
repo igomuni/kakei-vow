@@ -12,7 +12,7 @@ import { inPeriod as inP, periodBounds, periodDates, type Period } from "@/app/l
 import FilterPane from "@/app/_components/FilterPane";
 import Splitter from "@/app/_components/Splitter";
 import { usePersisted } from "@/app/_components/usePersisted";
-import { effectiveCategory, rowMonth, type TxRow } from "@/app/lib/transactions";
+import { effectiveCategory, isTranscribed, rowMonth, type TxRow } from "@/app/lib/transactions";
 import { splitList, tagTotals } from "@/app/lib/tags";
 import type { Kakei } from "@/app/_components/useKakei";
 import { useMedia } from "@/app/_components/useMedia";
@@ -58,6 +58,8 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const [selected, setSelected] = useState<string | "new" | null>(null);
+  // 直前に Numbers 用にコピーした行のうち、まだ転記済みでないもの（貼れたのを確かめてから印を付ける）
+  const [copied, setCopied] = useState<string[] | null>(null);
   const [pane, setPaneRaw] = useState<"list" | "analysis">("list");
   // スマホで「一覧／分析」を切り替えても、それぞれのスクロール位置を覚えておいて戻す
   const scrollPos = useRef<Record<string, number>>({});
@@ -147,6 +149,15 @@ export default function ListView({ k, month, months, setMonth, slots, categories
       }
     }
     k.notify("ok", `${filtered.length} 件をコピーしました`);
+    const pending = filtered.filter((r) => !isTranscribed(r)).map((r) => r.uid);
+    setCopied(pending.length ? pending : null);
+  };
+
+  // コピーした行に転記済みの印を付ける（読み直しなどで消えた行は除く）
+  const copiedRows = copied ? k.rows.filter((r) => copied.includes(r.uid) && !isTranscribed(r)) : [];
+  const markCopied = async () => {
+    const ok = await k.markTranscribed(copiedRows);
+    if (ok) setCopied(null);
   };
 
   const formProps = {
@@ -213,6 +224,14 @@ export default function ListView({ k, month, months, setMonth, slots, categories
             </div>
           </div>
 
+          {copiedRows.length > 0 && (
+            <div className="notice copied-bar" role="status">
+              <span className="grow">Numbers に貼れたら、コピーした {copiedRows.length.toLocaleString()} 件を転記済みにできます。</span>
+              <button className="btn btn-primary btn-sm" onClick={() => void markCopied()} disabled={k.busy}>転記済みにする</button>
+              <button className="btn btn-sm" onClick={() => setCopied(null)}>閉じる</button>
+            </div>
+          )}
+
           {k.loading ? (
             <p className="empty">読み込み中…</p>
           ) : filtered.length === 0 ? (
@@ -253,7 +272,10 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                         ) : showDay ? "—" : ""}
                       </td>
                       <td className="store">
-                        <span className="store-name">{r.store || "（店名なし）"}</span>
+                        <span className="store-name">
+                          {isTranscribed(r) && <span className="badge done-mark" title="Numbers に転記済み" aria-label="Numbers に転記済み">済</span>}
+                          {r.store || "（店名なし）"}
+                        </span>
                         <span className="sub only-narrow">{categoryOf(r)}{r.memo ? `・${r.memo}` : ""}{r.tags ? `・#${splitList(r.tags).join(" #")}` : ""}</span>
                       </td>
                       <td className="cat only-wide"><CatLabel category={effectiveCategory(r)} slot={slots[categoryOf(r)] ?? 0} /></td>
