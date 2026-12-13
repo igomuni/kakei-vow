@@ -1,14 +1,15 @@
 "use client";
 
 // 一覧: 表で表示。日付・店名・費目・金額で並べ替え、フィルタで絞り込み、行を押して編集（シート）。
+// 行のチェックで選んで「コピー」→「ペースト」で日付を決めて複製できる（PC は Ctrl/⌘+C・V でも）。
 // PC は「フィルタ | 表 | 分析」の 3 ペイン（間のつまみで幅を変えられる）、スマホは「表 / 分析」を切り替える。
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useStickyBar } from "@/app/_components/useStickyBar";
 import {
-  amountOf, categoryOf, categoryTotals, sum, weekdayOf, yen,
+  amountOf, categoryOf, categoryTotals, sum, todayISO, weekdayOf, yen,
 } from "@/app/lib/summary";
 import { activeCount, applyCats, applyFilterExceptCats, EMPTY_FILTER, type TxFilter } from "@/app/lib/filter";
-import { inPeriod as inP, periodBounds, periodDates, type Period } from "@/app/lib/period";
+import { defaultDateIn, inPeriod as inP, periodBounds, periodDates, type Period } from "@/app/lib/period";
 import FilterPane from "@/app/_components/FilterPane";
 import Splitter from "@/app/_components/Splitter";
 import { usePersisted } from "@/app/_components/usePersisted";
@@ -21,9 +22,11 @@ import TxEditor from "@/app/_components/TxEditor";
 import type { Learn } from "@/app/_components/TxForm";
 import type { Lexicon } from "@/app/lib/lexicon";
 import AnalysisPane from "@/app/_components/AnalysisPane";
-import { IconCopy, IconPlus, IconRefresh } from "@/app/_components/Icons";
+import { IconCopy, IconPaste, IconPlus, IconRefresh } from "@/app/_components/Icons";
 import { numbersTSV } from "@/app/lib/numbers";
 import StoreLinkSheet, { type UnregisteredStore } from "@/app/_components/StoreLinkSheet";
+import PasteSheet from "@/app/_components/PasteSheet";
+import { setRowClipboard, useRowClipboard } from "@/app/_components/useRowClipboard";
 
 type Props = {
   k: Kakei;
@@ -63,6 +66,12 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const [copied, setCopied] = useState<string[] | null>(null);
   // 辞書に無い店名の紐付けシート（null=閉じている・""=一覧から選ぶ・店名=その店名から）
   const [linking, setLinking] = useState<string | null>(null);
+  // チェックで選んだ行（uid）と、Shift で範囲を選ぶときの起点
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const anchor = useRef<string | null>(null);
+  // コピーした行（月次とブックで共有）と、ペーストのシートを開いているか
+  const clip = useRowClipboard();
+  const [pasting, setPasting] = useState(false);
   const [pane, setPaneRaw] = useState<"list" | "analysis">("list");
   // スマホで「一覧／分析」を切り替えても、それぞれのスクロール位置を覚えておいて戻す
   const scrollPos = useRef<Record<string, number>>({});
@@ -99,6 +108,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   if (prevMonth !== month) {
     setPrevMonth(month);
     if (f.from || f.to) setF({ ...f, from: "", to: "" });
+    if (picked.size) setPicked(new Set());
   }
   // この期間の、辞書に無い店名（件数の多い順）
   const unregistered = useMemo<UnregisteredStore[]>(() => {
@@ -129,6 +139,66 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const shown = filtered.slice(0, LIMIT);
   const total = sum(filtered);
   const selectedRow = selected && selected !== "new" ? k.rows.find((r) => r.uid === selected) ?? null : null;
+  // 選んだ行のうち、いま表に出ているもの（表の並び順）
+  const pickedRows = shown.filter((r) => picked.has(r.uid));
+  const allPicked = shown.length > 0 && pickedRows.length === shown.length;
+
+  // チェックを付け外しする。Shift を押しながらなら、前に押した行からここまでをまとめて同じ状態にする
+  const togglePick = (uid: string, range: boolean) => {
+    const next = new Set(picked);
+    const on = !picked.has(uid);
+    const from = range && anchor.current ? shown.findIndex((r) => r.uid === anchor.current) : -1;
+    const to = shown.findIndex((r) => r.uid === uid);
+    if (from >= 0 && to >= 0) {
+      const [a, b] = from < to ? [from, to] : [to, from];
+      for (const r of shown.slice(a, b + 1)) {
+        if (on) next.add(r.uid);
+        else next.delete(r.uid);
+      }
+    } else if (on) next.add(uid);
+    else next.delete(uid);
+    anchor.current = uid;
+    setPicked(next);
+  };
+  const pickAll = () => setPicked(allPicked ? new Set() : new Set(shown.map((r) => r.uid)));
+
+  // 選んだ行をコピーする（アプリの中のクリップボードへ。ほかのアプリにも貼れるよう、文字でもコピーしておく）
+  const copyPicked = () => {
+    if (pickedRows.length === 0) return;
+    setRowClipboard(pickedRows);
+    navigator.clipboard?.writeText(numbersTSV(pickedRows)).catch(() => {});
+    k.notify("ok", `${pickedRows.length} 件をコピーしました。「ペースト」で貼り付けられます`);
+    setPicked(new Set());
+  };
+
+  // PC のキー操作: Ctrl/⌘+C でコピー、Ctrl/⌘+V でペースト、Esc で選択を外す。
+  // 入力欄の中・文字を選んでいるとき・シートを開いているときはふつうのコピー／貼り付けのまま
+  const keys = useRef({ copyPicked, pickedN: pickedRows.length, clipN: clip.length, blocked: false });
+  useLayoutEffect(() => {
+    keys.current = { copyPicked, pickedN: pickedRows.length, clipN: clip.length, blocked: selected !== null || pasting || linking !== null };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = keys.current;
+      if (s.blocked || e.altKey || e.shiftKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === "c" && s.pickedN > 0) {
+        if (!(window.getSelection()?.isCollapsed ?? true)) return;
+        e.preventDefault();
+        s.copyPicked();
+      } else if (mod && key === "v" && s.clipN > 0) {
+        e.preventDefault();
+        setPasting(true);
+      } else if (!mod && key === "escape" && s.pickedN > 0) {
+        setPicked(new Set());
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const onSort = (key: SortKey) => {
     if (key === sortKey) setSortDir((d) => (d === 1 ? -1 : 1));
@@ -234,11 +304,29 @@ export default function ListView({ k, month, months, setMonth, slots, categories
               >
                 <IconCopy size={16} />
               </button>
+              {clip.length > 0 && (
+                <button
+                  className="btn btn-sm" onClick={() => setPasting(true)} disabled={k.busy}
+                  title={`コピーした ${clip.length} 件を貼り付ける（Ctrl/⌘+V）`}
+                >
+                  <IconPaste size={14} />ペースト<span className="num">{clip.length}</span>
+                </button>
+              )}
               <button className="btn btn-primary btn-sm" onClick={() => setSelected("new")}>
                 <IconPlus size={14} />追加
               </button>
             </div>
           </div>
+
+          {pickedRows.length > 0 && (
+            <div className="notice copied-bar pick-bar" role="status">
+              <span className="grow"><span className="num">{pickedRows.length.toLocaleString()}</span> 件を選択中</span>
+              <button className="btn btn-primary btn-sm" onClick={copyPicked} title="選んだ行をコピー（Ctrl/⌘+C）">
+                <IconCopy size={14} />コピー
+              </button>
+              <button className="btn btn-sm" onClick={() => setPicked(new Set())}>選択を外す</button>
+            </div>
+          )}
 
           {copiedRows.length > 0 && (
             <div className="notice copied-bar" role="status">
@@ -263,6 +351,13 @@ export default function ListView({ k, month, months, setMonth, slots, categories
             <table className="table">
               <thead>
                 <tr>
+                  <th className="pick">
+                    <input
+                      type="checkbox" aria-label="表示中の行をすべて選ぶ" checked={allPicked}
+                      ref={(el) => { if (el) el.indeterminate = pickedRows.length > 0 && !allPicked; }}
+                      onChange={pickAll}
+                    />
+                  </th>
                   {th("date", "日付")}
                   {th("store", "店名")}
                   {th("category", "費目", "only-wide")}
@@ -283,8 +378,19 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                       key={r.uid}
                       className={`click${newDay ? " new-day" : ""}${review ? " review" : ""}`}
                       aria-selected={selected === r.uid}
-                      onClick={() => setSelected(r.uid)}
+                      onClick={() => {
+                        // 文字をなぞって選んだだけのとき（マウスを離したとき）は編集を開かない
+                        if (!(window.getSelection()?.isCollapsed ?? true)) return;
+                        setSelected(r.uid);
+                      }}
                     >
+                      <td className="pick" onClick={(e) => { e.stopPropagation(); togglePick(r.uid, e.shiftKey); }}>
+                        <input
+                          type="checkbox" aria-label={`${r.date} ${r.store || "店名なし"} を選ぶ`} checked={picked.has(r.uid)}
+                          onClick={(e) => { e.stopPropagation(); togglePick(r.uid, e.shiftKey); }}
+                          onChange={() => {}}
+                        />
+                      </td>
                       <td className="day">
                         {showDay && r.date ? (
                           <>
@@ -318,7 +424,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
               </tbody>
               {filtered.length > LIMIT && (
                 <tfoot>
-                  <tr><td colSpan={5} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。フィルタで絞り込んでください。</td></tr>
+                  <tr><td colSpan={6} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。フィルタで絞り込んでください。</td></tr>
                 </tfoot>
               )}
             </table>
@@ -337,6 +443,13 @@ export default function ListView({ k, month, months, setMonth, slots, categories
         <StoreLinkSheet
           names={unregistered} initial={linking || null} rows={k.rows} inPeriod={(r) => month === "all" || inP(`${rowMonth(r)}-01`, month)}
           lex={lex} categories={categories} busy={k.busy} onLink={k.linkStore} onClose={() => setLinking(null)}
+        />
+      )}
+
+      {pasting && clip.length > 0 && (
+        <PasteSheet
+          rows={clip} title="ペースト" initialDate={defaultDateIn(month, todayISO(new Date()))} book={book} busy={k.busy}
+          onAdd={async (list) => !!(await k.add(list))} onClose={() => setPasting(false)}
         />
       )}
 
