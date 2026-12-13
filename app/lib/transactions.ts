@@ -135,25 +135,62 @@ export function rowNumberOf(values: string[][], uid: string): number {
 }
 
 // 辞書で付け直す（保存済みの取引に、いまの辞書を当て直す）。変わる行だけを返す。
+// - 店名: canonical が渡されていれば、聞き取り名に当たる店名を辞書の店名に直す（元の店名は store_raw が空なら残す）。
 // - 費目: 辞書の値（category 列）を引き直す。辞書で決まらない店（""）はそのまま。手で直した費目（category_override）は触らない。
-// - タグ: 空の行にだけ、店の既定のタグを入れる（人が付けたタグは触らない）。
+// - タグ: 店名を直した行は元の店の既定のタグを外して新しい店の既定のタグを足す。それ以外は空の行にだけ、店の既定のタグを入れる（人が付けたタグは触らない）。
 export function reapplyDictionary(
   rows: TxRow[], resolve: (store: string) => string, tagsOf: (store: string) => string[], now: Date = new Date(),
-): { rows: TxRow[]; categories: number; tagged: number } {
+  canonical?: (store: string) => string | undefined,
+): { rows: TxRow[]; renamed: number; categories: number; tagged: number } {
   const out: TxRow[] = [];
+  let renamed = 0;
   let categories = 0;
   let tagged = 0;
   const ts = now.toISOString();
   for (const r of rows) {
-    const store = r.store.trim();
-    if (!store) continue;
+    const old = r.store.trim();
+    if (!old) continue;
+    const to = canonical?.(old);
+    const store = to ?? old;
     const cat = resolve(store);
-    const tags = r.tags.trim() ? "" : joinList(tagsOf(store));
+    const tags = to
+      ? retag(r.tags, tagsOf(old), tagsOf(store))
+      : r.tags.trim() ? r.tags : joinList(tagsOf(store));
     const catChanged = cat !== "" && cat !== r.category;
-    if (!catChanged && !tags) continue;
+    const tagChanged = tags !== r.tags;
+    if (!to && !catChanged && !tagChanged) continue;
+    if (to) renamed++;
     if (catChanged) categories++;
-    if (tags) tagged++;
-    out.push({ ...r, ...(catChanged ? { category: cat } : {}), ...(tags ? { tags } : {}), updated_at: ts });
+    if (tagChanged) tagged++;
+    out.push({
+      ...r,
+      ...(to ? { store, store_raw: r.store_raw.trim() || old } : {}),
+      ...(catChanged ? { category: cat } : {}),
+      ...(tagChanged ? { tags } : {}),
+      updated_at: ts,
+    });
   }
-  return { rows: out, categories, tagged };
+  return { rows: out, renamed, categories, tagged };
+}
+
+// 辞書に無い店名 from を、店名 to に直した行（from と同じ店名の行だけ）。元の店名は store_raw が空なら残す。
+// 費目は辞書から引き直し、タグは元の店の既定のタグを新しい店の既定のタグに入れ替える。
+export function renameStore(
+  rows: TxRow[], from: string, to: string, resolve: (store: string) => string, tagsOf: (store: string) => string[],
+  now: Date = new Date(),
+): TxRow[] {
+  const f = from.trim();
+  const t = to.trim();
+  if (!f || !t) return [];
+  const ts = now.toISOString();
+  return rows
+    .filter((r) => r.store.trim() === f)
+    .map((r) => ({
+      ...r,
+      store: t,
+      store_raw: r.store_raw.trim() || f,
+      category: f === t ? (resolve(t) || r.category) : resolve(t),
+      tags: f === t ? r.tags : retag(r.tags, tagsOf(f), tagsOf(t)),
+      updated_at: ts,
+    }));
 }

@@ -92,14 +92,14 @@ export default function SettingsView({ k }: { k: Kakei }) {
           <div className="grow">
             <div>辞書で付け直す</div>
             <p className="xs faint">
-              保存済みの取引に、いまの辞書の費目を当て直します。手で直した費目はそのままです。
-              タグが空の取引には、店のタグを付けます。
+              保存済みの取引に、いまの辞書を当て直します。聞き取り名に当たる店名は辞書の店名に直し、費目を引き直します。
+              手で直した費目はそのままです。タグが空の取引には、店のタグを付けます。
             </p>
             {plan && (
               <p className="xs" role="status" style={{ marginTop: 4 }}>
                 {plan.rows.length === 0
                   ? "付け直す取引はありません。"
-                  : `費目が変わる ${plan.categories.toLocaleString()} 件・タグを付ける ${plan.tagged.toLocaleString()} 件（合わせて ${plan.rows.length.toLocaleString()} 件）`}
+                  : `店名を直す ${plan.renamed.toLocaleString()} 件・費目が変わる ${plan.categories.toLocaleString()} 件・タグを付ける ${plan.tagged.toLocaleString()} 件（合わせて ${plan.rows.length.toLocaleString()} 件）`}
               </p>
             )}
           </div>
@@ -114,7 +114,7 @@ export default function SettingsView({ k }: { k: Kakei }) {
           ) : (
             <button
               className="btn btn-sm" disabled={k.busy || k.loading || k.rows.length === 0}
-              onClick={() => setPlan(reapplyDictionary(k.rows, lex.category, lex.tags))}
+              onClick={() => setPlan(reapplyDictionary(k.rows, lex.category, lex.tags, new Date(), lex.canonical))}
             >確認する</button>
           )}
         </div>

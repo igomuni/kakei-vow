@@ -23,6 +23,7 @@ import type { Lexicon } from "@/app/lib/lexicon";
 import AnalysisPane from "@/app/_components/AnalysisPane";
 import { IconCopy, IconPlus, IconRefresh } from "@/app/_components/Icons";
 import { numbersTSV } from "@/app/lib/numbers";
+import StoreLinkSheet, { type UnregisteredStore } from "@/app/_components/StoreLinkSheet";
 
 type Props = {
   k: Kakei;
@@ -60,6 +61,8 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const [selected, setSelected] = useState<string | "new" | null>(null);
   // 直前に Numbers 用にコピーした行のうち、まだ転記済みでないもの（貼れたのを確かめてから印を付ける）
   const [copied, setCopied] = useState<string[] | null>(null);
+  // 辞書に無い店名の紐付けシート（null=閉じている・""=一覧から選ぶ・店名=その店名から）
+  const [linking, setLinking] = useState<string | null>(null);
   const [pane, setPaneRaw] = useState<"list" | "analysis">("list");
   // スマホで「一覧／分析」を切り替えても、それぞれのスクロール位置を覚えておいて戻す
   const scrollPos = useRef<Record<string, number>>({});
@@ -97,6 +100,19 @@ export default function ListView({ k, month, months, setMonth, slots, categories
     setPrevMonth(month);
     if (f.from || f.to) setF({ ...f, from: "", to: "" });
   }
+  // この期間の、辞書に無い店名（件数の多い順）
+  const unregistered = useMemo<UnregisteredStore[]>(() => {
+    const m = new Map<string, UnregisteredStore>();
+    for (const r of inPeriod) {
+      const s = r.store.trim();
+      if (!s || lex.isRegistered(s)) continue;
+      const cur = m.get(s) ?? { store: s, count: 0, total: 0 };
+      cur.count++;
+      cur.total += amountOf(r);
+      m.set(s, cur);
+    }
+    return [...m.values()].sort((a, b) => b.count - a.count || a.store.localeCompare(b.store, "ja"));
+  }, [inPeriod, lex]);
   const catOptions = useMemo(() => categoryTotals(inPeriod).map((c) => c.category), [inPeriod]);
   const searched = useMemo(() => applyFilterExceptCats(inPeriod, f), [inPeriod, f]);
   const catCounts = useMemo(() => new Map(categoryTotals(searched).map((c) => [c.category, c.count])), [searched]);
@@ -232,6 +248,13 @@ export default function ListView({ k, month, months, setMonth, slots, categories
             </div>
           )}
 
+          {!k.loading && unregistered.length > 0 && (
+            <div className="notice warn copied-bar" role="status">
+              <span className="grow">辞書に無い店名が {unregistered.length.toLocaleString()} つあります（{unregistered.slice(0, 3).map((n) => n.store).join("、")}{unregistered.length > 3 ? " など" : ""}）。</span>
+              <button className="btn btn-sm" onClick={() => setLinking("")} disabled={k.busy}>辞書に紐付ける</button>
+            </div>
+          )}
+
           {k.loading ? (
             <p className="empty">読み込み中…</p>
           ) : filtered.length === 0 ? (
@@ -275,6 +298,12 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                         <span className="store-name">
                           {isTranscribed(r) && <span className="badge done-mark" title="Numbers に転記済み" aria-label="Numbers に転記済み">済</span>}
                           {r.store || "（店名なし）"}
+                          {r.store.trim() && !lex.isRegistered(r.store) && (
+                            <button
+                              className="badge badge-warn unreg-mark" title="辞書に無い店名（押すと紐付け）" aria-label={`「${r.store}」を辞書に紐付ける`}
+                              onClick={(e) => { e.stopPropagation(); setLinking(r.store.trim()); }}
+                            >辞書なし</button>
+                          )}
                         </span>
                         <span className="sub only-narrow">{categoryOf(r)}{r.memo ? `・${r.memo}` : ""}{r.tags ? `・#${splitList(r.tags).join(" #")}` : ""}</span>
                       </td>
@@ -303,6 +332,13 @@ export default function ListView({ k, month, months, setMonth, slots, categories
           <aside className="pane side analysis-pane" aria-label="分析">{analysis}</aside>
         )}
       </div>
+
+      {linking !== null && (
+        <StoreLinkSheet
+          names={unregistered} initial={linking || null} rows={k.rows} inPeriod={(r) => month === "all" || inP(`${rowMonth(r)}-01`, month)}
+          lex={lex} categories={categories} busy={k.busy} onLink={k.linkStore} onClose={() => setLinking(null)}
+        />
+      )}
 
       {(selected === "new" || selectedRow) && (
         <TxEditor key={selected ?? ""} row={selectedRow} {...formProps} onClose={() => setSelected(null)} />
