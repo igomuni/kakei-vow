@@ -227,7 +227,6 @@ button { cursor: pointer; }
 .notice.warn { background: var(--warn-bg); color: var(--warn); }
 .copied-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
 .copied-bar .grow { flex: 1 1 200px; }
-.done-mark { margin-right: 6px; font-size: 10px; line-height: 16px; padding: 0 5px; vertical-align: 1px; }
 .empty { padding: 32px 12px; text-align: center; color: var(--text-2); font-size: 13px; }
 
 /* トースト */

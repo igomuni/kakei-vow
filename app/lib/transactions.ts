@@ -41,11 +41,6 @@ export function newUid(now: Date = new Date()): string {
   return `web-${ts}-${rand}`;
 }
 
-// Numbers に転記済みか。Numbers から取り込んだ行は元から Numbers にあるので転記済みとみなす。
-export function isTranscribed(row: Pick<TxRow, "source" | "transcribed_at">): boolean {
-  return row.source === "numbers" || (row.transcribed_at ?? "").trim() !== "";
-}
-
 // 実効費目: override が空でなければ override、無ければ category（辞書由来）。
 export function effectiveCategory(row: Pick<TxRow, "category" | "category_override">): string {
   const ov = (row.category_override ?? "").trim();

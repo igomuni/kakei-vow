@@ -1,6 +1,6 @@
 "use client";
 
-// 一覧の左のペイン: 日付（範囲）・曜日・店名・費目（複数選択）・タグ（複数選択・どれか）・Numbers への転記・金額（範囲）で絞り込む。
+// 一覧の左のペイン: 日付（範囲）・曜日・店名・費目（複数選択）・タグ（複数選択・どれか）・金額（範囲）で絞り込む。
 // スマホでは折りたためる（見出しに指定中の条件の数を出す）。
 import { useState, type ReactNode } from "react";
 import { activeCount, EMPTY_FILTER, type TxFilter } from "@/app/lib/filter";
@@ -78,14 +78,6 @@ export default function FilterPane({ f, setF, bounds, categories, catCounts, tag
           <MultiSelectCombo label="タグ" options={tags} selected={f.tags} onChange={(t) => set({ tags: t })} counts={tagCounts} />
         </div>
       )}
-      <div className="filter-sec">
-        <h3>Numbers</h3>
-        <div className="seg" role="group" aria-label="Numbers への転記">
-          {([["", "すべて"], ["no", "未転記"], ["yes", "転記済み"]] as const).map(([v, label]) => (
-            <button key={v} type="button" aria-pressed={f.transcribed === v} onClick={() => set({ transcribed: v })}>{label}</button>
-          ))}
-        </div>
-      </div>
       <div className="filter-sec">
         <h3>金額（円）</h3>
         <div className="range">

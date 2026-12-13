@@ -15,7 +15,7 @@ import { defaultDict } from "@/app/lib/default-dict";
 import { demoDictTabs, demoTransactions } from "@/app/lib/demo";
 import { attachAlias, dictRowsFromValues, valuesFromDictRows, type DictRow, type DictTab } from "@/app/lib/dict-tabs";
 import { mergeDict } from "@/app/lib/dict";
-import { isTranscribed, type TxRow } from "@/app/lib/transactions";
+import type { TxRow } from "@/app/lib/transactions";
 import { joinList, splitList } from "@/app/lib/tags";
 import { dlog, dtime } from "@/app/lib/debug-log";
 
@@ -350,30 +350,6 @@ export function useKakei() {
       return true;
     });
 
-  // Numbers に転記済みの印を付ける（まだ印の無い行だけ。付いている日時は動かさない）。
-  const markTranscribed = (list: TxRow[]) =>
-    run(async () => {
-      const now = new Date().toISOString();
-      const changed = list
-        .filter((r) => !isTranscribed(r))
-        .map((r) => ({ ...r, transcribed_at: now, updated_at: now }));
-      if (changed.length === 0) return true;
-      const before = rows;
-      const by = new Map(changed.map((r) => [r.uid, r]));
-      setRows((prev) => prev.map((r) => by.get(r.uid) ?? r));
-      try {
-        if (mode === "google" && book) {
-          const { missing } = await updateTransactions(await freshToken(), book.id, changed);
-          if (missing) notify("error", `${missing} 件はシートに見つかりませんでした（読み直してください）`);
-        }
-      } catch (e) {
-        setRows(before);
-        throw e;
-      }
-      notify("ok", `${changed.length} 件を転記済みにしました${mode === "demo" ? "（デモ・保存はされません）" : ""}`);
-      return true;
-    });
-
   const reloadDict = () =>
     run(async () => {
       if (mode !== "google" || !book) return;
@@ -382,7 +358,7 @@ export function useKakei() {
 
   return {
     loginReady, mode, signedIn: mode === "google" && !!book, token, book, dict, rows, busy, loading, toast,
-    setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, removeMany, markTranscribed, reloadDict, freshToken,
+    setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, removeMany, reloadDict, freshToken,
     dictRows, dictUpsert, dictRemove, learn, reapply, linkStore,
   };
 }
