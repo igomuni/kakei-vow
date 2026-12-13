@@ -9,6 +9,8 @@ import type { Lexicon } from "@/app/lib/lexicon";
 import { effectiveCategory, renameStore, type TxRow } from "@/app/lib/transactions";
 import { amountOf, yen } from "@/app/lib/summary";
 
+const PICK_LIMIT = 8;
+
 export type UnregisteredStore = { store: string; count: number; total: number };
 
 type Props = {
@@ -102,7 +104,11 @@ function LinkForm({ name, rows, inPeriod, lex, categories, busy, onBack, onLink 
 
   // 紐付け先の候補: 近い店名のうち辞書に載っているもの
   const near = useMemo(() => lex.suggest(name, 8).filter((s) => lex.isRegistered(s)).slice(0, 5), [lex, name]);
-  const [to, setTo] = useState(near[0] ?? "");
+  // 聞き取り名にもう当たる表記なら、その店名を最初から選んでおく
+  const [to, setTo] = useState(lex.canonical(name) ?? near[0] ?? "");
+  // 辞書の店名を探す（店名・聞き取り名。空なら多い順）
+  const [q, setQ] = useState("");
+  const found = useMemo(() => lex.findRegistered(q), [lex, q]);
   const toOk = to.trim() !== "" && to.trim() !== name && lex.isRegistered(to.trim());
 
   // 新しい店として足す
@@ -147,19 +153,26 @@ function LinkForm({ name, rows, inPeriod, lex, categories, busy, onBack, onLink 
           </div>
         )}
         <input
-          className="input" list="link-stores" value={to} onChange={(e) => setTo(e.target.value)}
-          placeholder="辞書の店名を選ぶか入れる" aria-label="紐付ける店名"
+          className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="店名や聞き取り名で探す（ひらがなでも）" aria-label="辞書の店名を探す" enterKeyHint="search"
         />
-        <datalist id="link-stores">
-          {lex.registered.map((s) => <option key={s} value={s} />)}
-        </datalist>
-        {to.trim() !== "" && !toOk && (
-          <p className="xs" style={{ color: "var(--warn)" }}>
-            {to.trim() === name ? "同じ店名です。" : "辞書に無い店名です。新しい店なら下から足してください。"}
-          </p>
+        <ul className="link-list pick-list" aria-label="辞書の店名">
+          {found.slice(0, PICK_LIMIT).map((f) => (
+            <li key={f.store}>
+              <button type="button" className="link-item" aria-pressed={to === f.store} onClick={() => setTo(f.store)}>
+                <span className="grow">{f.store}</span>
+                {f.via && <span className="xs muted">聞き取り名「{f.via}」</span>}
+                {to === f.store && <span className="xs" style={{ color: "var(--accent-text)" }}>選択中</span>}
+              </button>
+            </li>
+          ))}
+          {found.length === 0 && <li className="xs muted">当たる店名がありません。新しい店なら下から足してください。</li>}
+        </ul>
+        {found.length > PICK_LIMIT && (
+          <p className="xs muted">ほか {(found.length - PICK_LIMIT).toLocaleString()} 店。文字を足すと絞り込めます。</p>
         )}
         <button className="btn btn-primary btn-sm" disabled={busy || !toOk || targets.length === 0} onClick={link}>
-          {toOk ? `「${to.trim()}」に紐付けて ${targets.length} 件を直す` : "紐付ける"}
+          {toOk ? `「${to.trim()}」に紐付けて ${targets.length} 件を直す` : "紐付ける店名を選んでください"}
         </button>
       </div>
 

@@ -359,6 +359,8 @@ button { cursor: pointer; }
   border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--pane); color: var(--text); cursor: pointer;
 }
 .link-item:hover { background: var(--hover); }
+.link-item[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.pick-list .link-item { padding: 8px 10px; }
 .unreg-mark { margin-left: 6px; cursor: pointer; font-weight: 400; vertical-align: 1px; }
 .check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
 .check input { margin-top: 2px; accent-color: var(--accent); }
