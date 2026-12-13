@@ -83,6 +83,9 @@ export type Lexicon = {
   // 聞き取り名に当たれば、その店名（完全一致 → ゆるい一致）。辞書に載っている店名や、当たらなければ undefined。
   // 保存済みの取引の店名を辞書で付け直すときに使う
   canonical: (store: string) => string | undefined;
+  // 辞書に載っている店名を探す（店名・聞き取り名の部分一致。かな・カタカナ・長音などの違いは無視）。
+  // 前方一致を先に、同じなら多い順。聞き取り名で当たったときは via にその聞き取り名
+  findRegistered: (query: string) => { store: string; via?: string }[];
   // 近い既知の店名（自分自身は除く）
   suggest: (text: string, limit?: number) => string[];
   // 聞き取り名（原文 → 店名）と店名辞書（店名 → 費目）。学習の判定に使う
@@ -195,7 +198,39 @@ export function makeLexicon(
     return hit && hit !== s ? hit : undefined;
   };
 
+  // 店名 → 聞き取り名
+  const aliasesOf = new Map<string, string[]>();
+  for (const [a, c] of Object.entries(aliases)) aliasesOf.set(c, [...(aliasesOf.get(c) ?? []), a]);
+  const findRegistered = (query: string): { store: string; via?: string }[] => {
+    const q = query.trim();
+    if (!q) return registered.map((store) => ({ store }));
+    const qk = looseKey(q);
+    const hit = (text: string): 0 | 1 | 2 => {
+      const k = looseKey(text);
+      if (text.startsWith(q) || (qk && k.startsWith(qk))) return 2;
+      if (text.includes(q) || (qk && k.includes(qk))) return 1;
+      return 0;
+    };
+    const out: { store: string; via?: string; rank: number; i: number }[] = [];
+    registered.forEach((store, i) => {
+      const own = hit(store);
+      if (own) {
+        out.push({ store, rank: own + 1, i });
+        return;
+      }
+      for (const a of aliasesOf.get(store) ?? []) {
+        if (hit(a)) {
+          out.push({ store, via: a, rank: 1, i });
+          return;
+        }
+      }
+    });
+    out.sort((a, b) => b.rank - a.rank || a.i - b.i);
+    return out.map(({ store, via }) => (via ? { store, via } : { store }));
+  };
+
   return {
+    findRegistered,
     match, category, tags, allTags, isKnown: (s) => count.has(s.trim()), isRegistered: (s) => registeredSet.has(s.trim()),
     registered, canonical, suggest, aliases, stores,
   };
