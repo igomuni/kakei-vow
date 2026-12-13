@@ -7,7 +7,7 @@ import {
   googleClientId, isExpired, requestAccessToken, signOut, type AccessToken,
 } from "@/app/_client/google-auth";
 import {
-  appendTransactions, deleteDictRow, deleteTransaction, ensureBook, ensureTabs, readTabs, readTransactions, updateTransaction,
+  appendTransactions, deleteDictRow, deleteTransaction, deleteTransactions, ensureBook, ensureTabs, readTabs, readTransactions, updateTransaction,
   updateTransactions, upsertDictRow, type BookRef,
 } from "@/app/_client/book-api";
 import { userDictFromTabs, type BookTab } from "@/app/lib/book";
@@ -330,6 +330,26 @@ export function useKakei() {
       return true;
     });
 
+  // 何件もまとめて削除する（先に画面から消し、失敗したら戻す）。
+  const removeMany = (uids: string[]) =>
+    run(async () => {
+      if (uids.length === 0) return true;
+      const before = rows;
+      const gone = new Set(uids);
+      setRows((prev) => prev.filter((r) => !gone.has(r.uid)));
+      try {
+        if (mode === "google" && book) {
+          const { missing } = await deleteTransactions(await freshToken(), book.id, uids);
+          if (missing) notify("error", `${missing} 件はシートに見つかりませんでした（読み直してください）`);
+        }
+      } catch (e) {
+        setRows(before);
+        throw e;
+      }
+      notify("ok", `${uids.length} 件を削除しました${mode === "demo" ? "（デモ・保存はされません）" : ""}`);
+      return true;
+    });
+
   // Numbers に転記済みの印を付ける（まだ印の無い行だけ。付いている日時は動かさない）。
   const markTranscribed = (list: TxRow[]) =>
     run(async () => {
@@ -362,7 +382,7 @@ export function useKakei() {
 
   return {
     loginReady, mode, signedIn: mode === "google" && !!book, token, book, dict, rows, busy, loading, toast,
-    setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, markTranscribed, reloadDict, freshToken,
+    setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, removeMany, markTranscribed, reloadDict, freshToken,
     dictRows, dictUpsert, dictRemove, learn, reapply, linkStore,
   };
 }

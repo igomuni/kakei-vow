@@ -345,6 +345,39 @@ export async function deleteTransaction(token: string, id: string, uid: string):
   await deleteRow(token, id, "transactions", n);
 }
 
+// 何件もまとめて削除する（uid で行を特定。読むのは 1 回だけ）。見つからない行は数えて返す。
+export async function deleteTransactions(token: string, id: string, uids: string[]): Promise<{ deleted: number; missing: number }> {
+  if (uids.length === 0) return { deleted: 0, missing: 0 };
+  const values = (await readTabs(token, id, ["transactions"])).transactions ?? [];
+  const header = values[0] ?? [];
+  if (TRANSACTIONS_COLUMNS.some((c, i) => header[i] !== c)) {
+    throw new Error("transactions タブの見出しが想定と違うため、書き込みを止めました");
+  }
+  const rowsN: number[] = [];
+  let missing = 0;
+  for (const uid of new Set(uids)) {
+    const n = rowNumberOf(values, uid);
+    if (n < 0) missing++;
+    else rowsN.push(n);
+  }
+  if (rowsN.length === 0) return { deleted: 0, missing };
+  const meta = await call<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
+    token, `${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+  const sheet = meta.sheets.find((s) => s.properties.title === "transactions");
+  if (!sheet) throw new Error("transactions タブが見つかりません");
+  // 下の行から消せば、上の行の番号はずれない
+  rowsN.sort((a, b) => b - a);
+  await call(token, `${SHEETS}/${id}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      requests: rowsN.map((n) => ({
+        deleteDimension: { range: { sheetId: sheet.properties.sheetId, dimension: "ROWS", startIndex: n - 1, endIndex: n } },
+      })),
+    }),
+  });
+  return { deleted: rowsN.length, missing };
+}
+
 // ---- 辞書タブ（店名辞書・費目ルール） ----
 
 // 辞書タブを読み、見出しとキーの行番号を引く（書き込む直前に毎回読む）。
