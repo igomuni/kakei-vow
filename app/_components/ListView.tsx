@@ -163,38 +163,29 @@ export default function ListView({ k, month, months, setMonth, slots, categories
   const pickAll = () => setPicked(allPicked ? new Set() : new Set(shown.map((r) => r.uid)));
 
   // 選んだ行をコピーする（アプリの中のクリップボードへ。ほかのアプリにも貼れるよう、文字でもコピーしておく）
+  const copyRows = (list: TxRow[]) => {
+    if (list.length === 0) return;
+    setRowClipboard(list);
+    navigator.clipboard?.writeText(numbersTSV(list)).catch(() => {});
+    k.notify("ok", `${list.length} 件をコピーしました。「ペースト」で貼り付けられます`);
+  };
   const copyPicked = () => {
-    if (pickedRows.length === 0) return;
-    setRowClipboard(pickedRows);
-    navigator.clipboard?.writeText(numbersTSV(pickedRows)).catch(() => {});
-    k.notify("ok", `${pickedRows.length} 件をコピーしました。「ペースト」で貼り付けられます`);
+    copyRows(pickedRows);
     setPicked(new Set());
   };
 
-  // PC のキー操作: Ctrl/⌘+C でコピー、Ctrl/⌘+V でペースト、Esc で選択を外す。
-  // 入力欄の中・文字を選んでいるとき・シートを開いているときはふつうのコピー／貼り付けのまま
-  const keys = useRef({ copyPicked, pickedN: pickedRows.length, clipN: clip.length, blocked: false });
+  // PC の Esc で選択を外す（入力欄の中・シートを開いているときは何もしない）
+  const keys = useRef({ pickedN: pickedRows.length, blocked: false });
   useLayoutEffect(() => {
-    keys.current = { copyPicked, pickedN: pickedRows.length, clipN: clip.length, blocked: selected !== null || pasting || linking !== null };
+    keys.current = { pickedN: pickedRows.length, blocked: selected !== null || pasting || linking !== null };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keys.current;
-      if (s.blocked || e.altKey || e.shiftKey) return;
+      if (s.blocked || e.key !== "Escape" || s.pickedN === 0) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-      if (mod && key === "c" && s.pickedN > 0) {
-        if (!(window.getSelection()?.isCollapsed ?? true)) return;
-        e.preventDefault();
-        s.copyPicked();
-      } else if (mod && key === "v" && s.clipN > 0) {
-        e.preventDefault();
-        setPasting(true);
-      } else if (!mod && key === "escape" && s.pickedN > 0) {
-        setPicked(new Set());
-      }
+      setPicked(new Set());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -262,6 +253,10 @@ export default function ListView({ k, month, months, setMonth, slots, categories
       const ok = await k.remove(uid);
       if (ok) setSelected(null);
     },
+    onCopy: (row: TxRow) => {
+      copyRows([row]);
+      setSelected(null);
+    },
   };
 
   const seg = (
@@ -304,10 +299,16 @@ export default function ListView({ k, month, months, setMonth, slots, categories
               >
                 <IconCopy size={16} />
               </button>
+              <button
+                className="btn btn-sm" onClick={copyPicked} disabled={pickedRows.length === 0}
+                title={pickedRows.length ? `選んだ ${pickedRows.length} 件をコピー` : "行の左のチェックで選ぶとコピーできます"}
+              >
+                <IconCopy size={14} />コピー{pickedRows.length > 0 && <span className="num">{pickedRows.length}</span>}
+              </button>
               {clip.length > 0 && (
                 <button
                   className="btn btn-sm" onClick={() => setPasting(true)} disabled={k.busy}
-                  title={`コピーした ${clip.length} 件を貼り付ける（Ctrl/⌘+V）`}
+                  title={`コピーした ${clip.length} 件を貼り付ける`}
                 >
                   <IconPaste size={14} />ペースト<span className="num">{clip.length}</span>
                 </button>
@@ -318,15 +319,6 @@ export default function ListView({ k, month, months, setMonth, slots, categories
             </div>
           </div>
 
-          {pickedRows.length > 0 && (
-            <div className="notice copied-bar pick-bar" role="status">
-              <span className="grow"><span className="num">{pickedRows.length.toLocaleString()}</span> 件を選択中</span>
-              <button className="btn btn-primary btn-sm" onClick={copyPicked} title="選んだ行をコピー（Ctrl/⌘+C）">
-                <IconCopy size={14} />コピー
-              </button>
-              <button className="btn btn-sm" onClick={() => setPicked(new Set())}>選択を外す</button>
-            </div>
-          )}
 
           {copiedRows.length > 0 && (
             <div className="notice copied-bar" role="status">
@@ -363,6 +355,7 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                   {th("category", "費目", "only-wide")}
                   {th("amount", "金額", "r")}
                   <th className="only-wide memo-col">タグ・メモ</th>
+                  <th className="row-copy" aria-label="コピー" />
                 </tr>
               </thead>
               <tbody>
@@ -418,13 +411,21 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                       <td className="memo only-wide" title={[r.memo, r.tags].filter(Boolean).join(" / ") || undefined}>
                         {splitList(r.tags).map((t) => <span key={t} className="tag">{t}</span>)}{r.memo}
                       </td>
+                      <td className="row-copy">
+                        <button
+                          className="icon-btn plain" onClick={(e) => { e.stopPropagation(); copyRows([r]); }}
+                          aria-label={`${r.store || "店名なし"} の行をコピー`} title="この行をコピー"
+                        >
+                          <IconCopy size={14} />
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
               {filtered.length > LIMIT && (
                 <tfoot>
-                  <tr><td colSpan={6} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。フィルタで絞り込んでください。</td></tr>
+                  <tr><td colSpan={7} className="xs muted" style={{ fontWeight: 400 }}>先頭 {LIMIT} 件を表示（全 {filtered.length.toLocaleString()} 件）。フィルタで絞り込んでください。</td></tr>
                 </tfoot>
               )}
             </table>

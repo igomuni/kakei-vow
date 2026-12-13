@@ -22,6 +22,7 @@ export type TxFormProps = {
   onSave: (row: TxRow, isNew: boolean) => Promise<boolean> | boolean; // 保存できたら true
   onLearn?: (items: Learn[], row: TxRow) => Promise<unknown> | void; // 保存のあとに辞書へ覚える
   onDelete?: (uid: string) => Promise<unknown> | void;
+  onCopy?: (row: TxRow) => void; // この行を（いま入っている内容で）コピーする
   onCancel?: () => void;
 };
 
@@ -44,7 +45,7 @@ function blankRow(book: string, period: Period): TxRow {
   };
 }
 
-export default function TxForm({ row, book, period = "all", categories, lex, busy, autoFocus, onSave, onLearn, onDelete, onCancel }: TxFormProps) {
+export default function TxForm({ row, book, period = "all", categories, lex, busy, autoFocus, onSave, onLearn, onDelete, onCopy, onCancel }: TxFormProps) {
   const isNew = row === null;
   const resolve = lex.category;
   const [base] = useState<TxRow>(() => row ?? blankRow(book, period));
@@ -261,6 +262,21 @@ export default function TxForm({ row, book, period = "all", categories, lex, bus
           ) : (
             <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>削除</button>
           )
+        )}
+        {!isNew && onCopy && (
+          <button
+            type="button" className="btn" disabled={!valid} title="この取引をコピー（一覧の「ペースト」で貼り付け）"
+            onClick={() => {
+              const s = store.trim();
+              onCopy({
+                ...base, date, month: monthTouched ? month : monthOfDate(date), store: s, amount: String(amountNum), memo: memo.trim(),
+                tags: s === tagsStore ? tags : retag(tags, lex.tags(tagsStore), lex.tags(s)),
+                category_override: cat && cat !== base.category ? cat : "",
+              });
+            }}
+          >
+            コピー
+          </button>
         )}
         <span className="grow" />
         {onCancel && <button type="button" className="btn" onClick={onCancel}>キャンセル</button>}
