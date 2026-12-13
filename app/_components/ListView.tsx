@@ -22,7 +22,7 @@ import TxEditor from "@/app/_components/TxEditor";
 import type { Learn } from "@/app/_components/TxForm";
 import type { Lexicon } from "@/app/lib/lexicon";
 import AnalysisPane from "@/app/_components/AnalysisPane";
-import { IconCopy, IconPaste, IconPlus, IconRefresh } from "@/app/_components/Icons";
+import { IconCopy, IconPaste, IconPlus, IconRefresh, IconTrash } from "@/app/_components/Icons";
 import { numbersTSV } from "@/app/lib/numbers";
 import StoreLinkSheet, { type UnregisteredStore } from "@/app/_components/StoreLinkSheet";
 import PasteSheet from "@/app/_components/PasteSheet";
@@ -169,6 +169,14 @@ export default function ListView({ k, month, months, setMonth, slots, categories
     navigator.clipboard?.writeText(numbersTSV(list)).catch(() => {});
     k.notify("ok", `${list.length} 件をコピーしました。「ペースト」で貼り付けられます`);
   };
+  // 選んだ行を削除する（消す前に件数と合計を見せて確かめる）
+  const deletePicked = async () => {
+    if (pickedRows.length === 0) return;
+    const n = pickedRows.length;
+    if (!window.confirm(`選んだ ${n} 件（合計 ${yen(sum(pickedRows))}）を削除します。元に戻せません。よろしいですか？`)) return;
+    const ok = await k.removeMany(pickedRows.map((r) => r.uid));
+    if (ok) setPicked(new Set());
+  };
   const copyPicked = () => {
     copyRows(pickedRows);
     setPicked(new Set());
@@ -313,6 +321,12 @@ export default function ListView({ k, month, months, setMonth, slots, categories
                   <IconPaste size={14} />ペースト<span className="num">{clip.length}</span>
                 </button>
               )}
+              <button
+                className="btn btn-sm btn-danger" onClick={() => void deletePicked()} disabled={pickedRows.length === 0 || k.busy}
+                title={pickedRows.length ? `選んだ ${pickedRows.length} 件を削除` : "行の左のチェックで選ぶと削除できます"}
+              >
+                <IconTrash size={14} />削除{pickedRows.length > 0 && <span className="num">{pickedRows.length}</span>}
+              </button>
               <button className="btn btn-primary btn-sm" onClick={() => setSelected("new")}>
                 <IconPlus size={14} />追加
               </button>
