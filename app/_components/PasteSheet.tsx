@@ -18,8 +18,6 @@ type Props = {
   onClose: () => void;
 };
 
-const PREVIEW = 8;
-
 export default function PasteSheet({ rows, title, initialDate, book, busy, onAdd, onClose }: Props) {
   const [date, setDate] = useState(initialDate);
   // 日付がばらばらの行なら「日にちはそのまま、月だけ移す」を最初に選んでおく
@@ -37,12 +35,22 @@ export default function PasteSheet({ rows, title, initialDate, book, busy, onAdd
     };
   }, [onClose]);
 
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  // 金額は貼り付ける前に 1 行ずつ直せる（空のままならもとの金額）
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const amountFor = (r: TxRow): number | null => {
+    const t = (amounts[r.uid] ?? "").replace(/[,¥円\s]/g, "");
+    if (t === "") return amountOf(r);
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  const edited = rows.map((r) => ({ ...r, amount: String(amountFor(r) ?? amountOf(r)) }));
+  const amountsOk = rows.every((r) => amountFor(r) !== null);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && amountsOk;
   const sorted = [...rows].sort((a, b) => a.date.localeCompare(b.date));
 
   async function submit() {
     if (!valid) return;
-    const ok = await onAdd(cloneRows(rows, { date, mode, book }));
+    const ok = await onAdd(cloneRows(edited, { date, mode, book }));
     if (ok) onClose();
   }
 
@@ -72,16 +80,19 @@ export default function PasteSheet({ rows, title, initialDate, book, busy, onAdd
               </div>
             )}
             <ul className="paste-preview">
-              {sorted.slice(0, PREVIEW).map((r) => (
+              {sorted.map((r) => (
                 <li key={r.uid}>
-                  <span className="faint num">{valid ? clonedDate(r.date, date, mode).slice(5).replace("-", "/") : "—"}</span>
+                  <span className="faint num">{/^\d{4}-\d{2}-\d{2}$/.test(date) ? clonedDate(r.date, date, mode).slice(5).replace("-", "/") : "—"}</span>
                   <span className="grow">{r.store || "（店名なし）"}</span>
-                  <span className="num">{yen(amountOf(r))}</span>
+                  <input
+                    className={`input num paste-amount${amountFor(r) === null ? " invalid" : ""}`} inputMode="numeric"
+                    value={amounts[r.uid] ?? String(amountOf(r))} onChange={(e) => setAmounts({ ...amounts, [r.uid]: e.target.value })}
+                    aria-label={`${r.store || "店名なし"} の金額`}
+                  />
                 </li>
               ))}
-              {rows.length > PREVIEW && <li className="faint">ほか {rows.length - PREVIEW} 件</li>}
             </ul>
-            <p className="xs faint">合計 {yen(sum(rows))}。店名・金額・費目・タグ・メモはそのまま、新しい取引として追加します。</p>
+            <p className="xs faint">合計 {yen(sum(edited))}。金額はここで直せます。店名・費目・タグ・メモはそのまま、新しい取引として追加します。</p>
           </div>
           <div className="form-actions">
             <span className="grow" />
