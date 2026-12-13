@@ -299,6 +299,12 @@ export default function ListView({ k, month, months, setMonth, slots, categories
               >
                 <IconCopy size={16} />
               </button>
+              <button
+                className="btn btn-sm" onClick={copyPicked} disabled={pickedRows.length === 0}
+                title={pickedRows.length ? `選んだ ${pickedRows.length} 件をコピー` : "行の左のチェックで選ぶとコピーできます"}
+              >
+                <IconCopy size={14} />コピー{pickedRows.length > 0 && <span className="num">{pickedRows.length}</span>}
+              </button>
               {clip.length > 0 && (
                 <button
                   className="btn btn-sm" onClick={() => setPasting(true)} disabled={k.busy}
@@ -313,15 +319,6 @@ export default function ListView({ k, month, months, setMonth, slots, categories
             </div>
           </div>
 
-          {pickedRows.length > 0 && (
-            <div className="notice copied-bar pick-bar" role="status">
-              <span className="grow"><span className="num">{pickedRows.length.toLocaleString()}</span> 件を選択中</span>
-              <button className="btn btn-primary btn-sm" onClick={copyPicked} title="選んだ行をコピー">
-                <IconCopy size={14} />コピー
-              </button>
-              <button className="btn btn-sm" onClick={() => setPicked(new Set())}>選択を外す</button>
-            </div>
-          )}
 
           {copiedRows.length > 0 && (
             <div className="notice copied-bar" role="status">

@@ -266,7 +266,6 @@ button { cursor: pointer; }
 .table tfoot tr:last-child td:last-child { border-bottom-right-radius: var(--radius); }
 .table .pick { width: 1%; padding-right: 0; cursor: default; }
 .table .pick input { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
-.pick-bar { background: var(--accent-soft); color: var(--accent-text); }
 .paste-modes { display: grid; gap: 6px; }
 .paste-preview { list-style: none; margin: 0; padding: 8px 10px; border-radius: var(--radius); background: var(--muted-bg); font-size: 12px; display: grid; gap: 4px; }
 .paste-preview li { display: flex; gap: 8px; align-items: baseline; }
