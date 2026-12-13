@@ -291,6 +291,45 @@ export function useKakei() {
       return true;
     });
 
+  // 辞書に無い店名 alias を辞書に載せる（月次の一覧から）。
+  // - category が null: 辞書にある店名 to の聞き取り名にする。
+  // - category があれば: 店名 to を新しく店名辞書に足し（費目 category）、alias が to と違えば to の聞き取り名にする。
+  // あわせて changed（店名・費目を直した行）を書く。
+  const linkStore = (alias: string, to: string, category: string | null, changed: TxRow[]) =>
+    run(async () => {
+      const a = alias.trim();
+      const t = to.trim();
+      if (!a || !t) throw new Error("店名を入れてください");
+      if (category !== null && !category.trim()) throw new Error("費目を選んでください");
+      if (category === null && a === t) throw new Error("同じ店名には紐付けられません");
+      let before = dictRows("stores");
+      if (category !== null) {
+        const cur = before.find((x) => x.key === t) ?? { key: t, value: "", tags: "", aliases: "" };
+        before = await putDictRows("stores", [{ ...cur, value: category.trim() }], before);
+      }
+      if (a !== t) before = await putDictRows("stores", attachAlias(before, a, t), before);
+      if (changed.length) {
+        const prev = rows;
+        const by = new Map(changed.map((r) => [r.uid, r]));
+        setRows((p) => p.map((r) => by.get(r.uid) ?? r));
+        try {
+          if (mode === "google" && book) {
+            const { missing } = await updateTransactions(await freshToken(), book.id, changed);
+            if (missing) notify("error", `${missing} 件はシートに見つかりませんでした（読み直してください）`);
+          }
+        } catch (e) {
+          setRows(prev);
+          throw e;
+        }
+      }
+      const demo = mode === "demo" ? "（デモ・保存はされません）" : "";
+      const what = category !== null && a === t
+        ? `「${t}」を店名辞書に足しました（${category}）`
+        : `「${a}」を「${t}」の聞き取り名にして、${changed.length} 件の店名を直しました`;
+      notify("ok", what + demo);
+      return true;
+    });
+
   // Numbers に転記済みの印を付ける（まだ印の無い行だけ。付いている日時は動かさない）。
   const markTranscribed = (list: TxRow[]) =>
     run(async () => {
@@ -324,7 +363,7 @@ export function useKakei() {
   return {
     loginReady, mode, signedIn: mode === "google" && !!book, token, book, dict, rows, busy, loading, toast,
     setToast, notify, login, logout, reload, startDemo, exitDemo, add, update, remove, markTranscribed, reloadDict, freshToken,
-    dictRows, dictUpsert, dictRemove, learn, reapply,
+    dictRows, dictUpsert, dictRemove, learn, reapply, linkStore,
   };
 }
 

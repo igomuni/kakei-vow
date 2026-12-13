@@ -76,6 +76,13 @@ export type Lexicon = {
   allTags: string[];
   // 既知の店名か（完全一致）
   isKnown: (store: string) => boolean;
+  // 辞書に載っている店名か（店名辞書の店名、または聞き取り名の行き先）。取引に出てきただけの店名は含まない
+  isRegistered: (store: string) => boolean;
+  // 辞書に載っている店名（多い順）。紐付け先の候補に使う
+  registered: string[];
+  // 聞き取り名に当たれば、その店名（完全一致 → ゆるい一致）。辞書に載っている店名や、当たらなければ undefined。
+  // 保存済みの取引の店名を辞書で付け直すときに使う
+  canonical: (store: string) => string | undefined;
   // 近い既知の店名（自分自身は除く）
   suggest: (text: string, limit?: number) => string[];
   // 聞き取り名（原文 → 店名）と店名辞書（店名 → 費目）。学習の判定に使う
@@ -177,5 +184,19 @@ export function makeLexicon(
   }
   const allTags = [...tagCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")).map(([t]) => t);
 
-  return { match, category, tags, allTags, isKnown: (s) => count.has(s.trim()), suggest, aliases, stores };
+  const registeredSet = new Set([...Object.keys(stores), ...Object.values(aliases)].map((s) => s.trim()).filter(Boolean));
+  const registered = [...registeredSet]
+    .sort((a, b) => (count.get(b) ?? 0) - (count.get(a) ?? 0) || a.localeCompare(b, "ja"));
+  const canonical = (store: string): string | undefined => {
+    const s = store.trim();
+    if (!s || registeredSet.has(s)) return undefined;
+    const k = looseKey(s);
+    const hit = aliases[s] ?? (k ? aliasByKey.get(k) : undefined);
+    return hit && hit !== s ? hit : undefined;
+  };
+
+  return {
+    match, category, tags, allTags, isKnown: (s) => count.has(s.trim()), isRegistered: (s) => registeredSet.has(s.trim()),
+    registered, canonical, suggest, aliases, stores,
+  };
 }
