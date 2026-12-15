@@ -10,7 +10,7 @@
     "typecheck": "node scripts/gen-default-dict.mjs && tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.5.0",
+    "next": "16.5.1",
     "react": "^19",
     "react-dom": "^19"
   },
